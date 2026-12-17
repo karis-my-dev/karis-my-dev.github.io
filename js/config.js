@@ -7,7 +7,7 @@ window.KARIS_CONFIG = Object.freeze({
   ENV: 'DEV',
   API: Object.freeze({
     DEV: 'https://script.google.com/macros/s/AKfycbxot98JgvMvHygclE9SGrmBFVJ-kj4WZwIkjno-vr2Bfe3G7H-WkjfpsWMNxFw2RCXZ/exec',
-    PROD: '' // belum ada; ditetapkan semasa persediaan produksi (senarai semak deploy No. 10)
+    PROD: 'https://script.google.com/macros/s/AKfycbx3V6_zoz27OVhpqP0-jgkZO-Nzsneddyyrg_yGUOwQvmu7h0bxssOuIdDzAeTKVGtW/exec' // KARIS (PROD), Iterasi 5 (17 Dis 2026)
   }),
   APP_VERSION: '1b.1',
   REQUEST_TIMEOUT_MS: 60000

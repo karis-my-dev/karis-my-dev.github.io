@@ -8,7 +8,7 @@
  * Tiada data guru atau murid disimpan dalam Cache Storage.
  */
 'use strict';
-var VERSION = 'karis-dev-5.0';
+var VERSION = 'karis-dev-5.1';
 var SHELL = [
   './',
   'index.html',
@@ -16,6 +16,7 @@ var SHELL = [
   'css/app.css',
   'js/config.js',
   'js/api.js',
+  'js/ui.js',
   'js/app.js',
   'fonts/inter-latin.woff2',
   'fonts/plus-jakarta-sans-latin.woff2',
