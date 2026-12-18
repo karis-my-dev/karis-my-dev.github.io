@@ -252,6 +252,14 @@ td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; }
 #toast .t { background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; box-shadow: var(--shadow); margin-top: 8px; font-size: .9rem; }
+/* Iterasi 5C: penunjuk tulisan/semakan latar (PD-5C-1) */
+#sync { position: fixed; right: 16px; top: 12px; z-index: 85; background: var(--surface, #fff); color: var(--ink); border: 1px solid var(--line, #d8dee6); border-radius: 999px; padding: 4px 12px 4px 26px; font-size: .8rem; box-shadow: var(--shadow); }
+#sync::before { content: ''; position: absolute; left: 10px; top: 50%; width: 9px; height: 9px; margin-top: -5px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: syncspin 0.9s linear infinite; }
+#sync.saving { font-weight: 600; }
+#sync.hidden { display: none; }
+@keyframes syncspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #sync::before { animation: none; } }
+.sk-note { margin: 8px 0 0; }
 .modal-bg { position: fixed; inset: 0; background: rgba(23,20,43,.45); z-index: 70; display: grid; place-items: center; padding: 16px; }
 .modal { background: #fff; border-radius: 20px; box-shadow: var(--shadow); width: 100%; max-width: 560px; max-height: 90vh; overflow: auto; padding: 22px; }
 .modal.wide { max-width: 860px; }
@@ -303,7 +311,7 @@ td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .content { padding: var(--s4) var(--s3); }
   .hero { padding: var(--s4); border-radius: var(--r-lg); }
 }
-@media print { .sidebar, .topbar, .yearbar, .flyout, .env-ribbon, .noprint, #toast, #offline { display: none !important; } body { background: #fff; } .section { box-shadow: none; border: 0; } }
+@media print { .sidebar, .topbar, .yearbar, .flyout, .env-ribbon, .noprint, #toast, #sync, #offline { display: none !important; } body { background: #fff; } .section { box-shadow: none; border: 0; } }
 
 /* ---------- PWA (Iterasi 1B) ---------- */
 html.pending { visibility: hidden; } /* anti-bingkai: dipaparkan oleh js/app.js hanya jika bukan dalam bingkai (PD-1B-5) */

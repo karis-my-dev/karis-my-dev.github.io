@@ -42,13 +42,140 @@
     opts = opts || {};
     S.lastAct = Date.now();
     var seq = S.pageSeq;
-    return API.call(action, payload, { token: S.token, write: !!opts.write }).then(function (res) {
-      if (res && res.code === 'SESSION_EXPIRED' && S.token) { endSession('Sesi anda telah tamat. Sila log masuk semula.'); throw res; }
-      if (res && res.code === 'MUST_CHANGE_PASSWORD') { renderMustChange(); throw res; }
-      // Iterasi 3B: respons bacaan bagi halaman yang telah ditinggalkan tidak dipaparkan (elak kandungan halaman lain tertulis ganti).
-      if (!opts.write && seq !== S.pageSeq) return new Promise(function () {});
-      return res;
+    if (opts.write) return wqPush(action, payload);
+    if (RC_READ[action] && S.token) return rcRead(action, payload || {}, seq);
+    return rawCall(action, payload, seq);
+  }
+  function rawCall(action, payload, seq) {
+    // Bacaan selepas tulisan yang belum selesai menunggu tulisan itu (cth. cetak selepas simpan optimistik).
+    return whenIdle().then(function () { return API.call(action, payload, { token: S.token }); }).then(function (res) { return checkRes(res, seq, false); });
+  }
+  function checkRes(res, seq, write) {
+    if (res && res.code === 'SESSION_EXPIRED' && S.token) { endSession('Sesi anda telah tamat. Sila log masuk semula.'); throw res; }
+    if (res && res.code === 'MUST_CHANGE_PASSWORD') { renderMustChange(); throw res; }
+    // Iterasi 3B: respons bacaan bagi halaman yang telah ditinggalkan tidak dipaparkan (elak kandungan halaman lain tertulis ganti).
+    if (!write && seq !== S.pageSeq) return new Promise(function () {});
+    return res;
+  }
+
+  // ------------------------------------------------------------ Iterasi 5C: prestasi
+  // C1 — cache respons bacaan dalam MEMORI sahaja (pemboleh ubah JS; hilang apabila tab ditutup). Tiada localStorage,
+  // IndexedDB atau cache service worker. Dikosongkan apabila token bertukar dan selepas setiap tulisan.
+  // Skrin yang pernah dibuka dipaparkan serta-merta, kemudian disemak semula di latar (stale-while-revalidate).
+  var RC_READ = {};
+  ['dashboard.load', 'class.list', 'form.list', 'plan.load', 'catalog.load', 'bank.act.list', 'bank.ws.list', 'sub.load', 'profile.load',
+    'school.load', 'admin.dashboard', 'admin.teachers', 'admin.payments', 'admin.audit', 'admin.settings', 'admin.schools',
+    'admin.catalogStatus', 'admin.content.list', 'admin.retention'].forEach(function (a) { RC_READ[a] = true; });
+  var RC = { tok: null, map: {}, gen: 0, reval: 0 };
+  function rcKey(action, payload) { return action + '|' + JSON.stringify(payload || {}); }
+  function rcTok() { if (RC.tok !== S.token) { RC.map = {}; RC.tok = S.token; RC.gen++; } }
+  function rcPut(k, res) { RC.map[k] = { res: res, json: JSON.stringify(res), at: Date.now() }; }
+  /** Selepas tulisan: buang semua respons bercache kecuali katalog (data rujukan). Data basi tidak dipaparkan selepas tulisan. */
+  function rcDrop() {
+    RC.gen++;
+    Object.keys(RC.map).forEach(function (k) { if (k.indexOf('catalog.load|') !== 0) delete RC.map[k]; });
+  }
+  function rcRead(action, payload, seq) {
+    rcTok();
+    var k = rcKey(action, payload), e = RC.map[k];
+    if (e) {
+      if (Date.now() - e.at > 1500 && !e.busy) rcRevalidate(k, action, payload, seq);
+      return Promise.resolve(e.res);
+    }
+    var g = RC.gen;
+    return whenIdle().then(function () { g = RC.gen; return API.call(action, payload, { token: S.token }); }).then(function (res) {
+      if (res && res.ok && g === RC.gen && RC.tok === S.token) rcPut(k, res); // tulisan berlaku semasa bacaan → jangan cache (mungkin lapuk)
+      return checkRes(res, seq, false);
     });
+  }
+  function rcRevalidate(k, action, payload, seq) {
+    var e = RC.map[k]; e.busy = true; RC.reval++; syncInd();
+    whenIdle().then(function () {
+      var g = RC.gen;
+      return API.call(action, payload, { token: S.token }).then(function (res) {
+        e.busy = false; RC.reval--; syncInd();
+        if (!res || !res.ok) { if (res && res.code === 'SESSION_EXPIRED' && S.token) endSession('Sesi anda telah tamat. Sila log masuk semula.'); return; }
+        if (g !== RC.gen || RC.tok !== S.token) return; // data basi tidak menimpa data baharu
+        var changed = JSON.stringify(res) !== e.json;
+        rcPut(k, res);
+        if (changed && seq === S.pageSeq && !pageBusy()) rerender();
+      });
+    });
+  }
+  /** Skrin sedang disunting atau dialog terbuka: jangan lukis semula (data baharu digunakan pada lawatan seterusnya). */
+  function pageBusy() {
+    var a = document.activeElement, c = $('#content');
+    return RT.dirty || BF.dirty || !!($('#modal-root') && $('#modal-root').firstChild) || !!$('.ui-confirm') ||
+      !!(a && c && c.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  }
+  function rerender() {
+    var c = $('#content'), y = window.scrollY, st = c ? c.scrollTop : 0;
+    S.pageSeq++;
+    var pg = pageOf(S.route);
+    pg.fn(pg.m);
+    setTimeout(function () { window.scrollTo(0, y); if (c) c.scrollTop = st; }, 0);
+  }
+
+  // C4 — gilir tulisan bersiri. Muatan boleh berupa fungsi (dinilai apabila giliran tiba: versi rekod terkini selepas tulisan
+  // sebelumnya). Tulisan berisiko (padam, nyahaktif, pembayaran, Muktamad/Lengkap, keputusan SA) tetap menunggu jawapan pelayan.
+  var WQ = { pending: 0, tail: Promise.resolve(), waiters: [], failed: 0 };
+  function wqPush(action, payload) {
+    rcTok(); rcDrop();
+    WQ.pending++; syncInd();
+    var p = WQ.tail.then(function () {
+      return API.call(action, typeof payload === 'function' ? payload() : payload, { token: S.token, write: true });
+    });
+    WQ.tail = p.then(function () {}, function () {});
+    WQ.tail.then(function () {
+      WQ.pending--; rcDrop(); syncInd();
+      if (!WQ.pending) { var w = WQ.waiters; WQ.waiters = []; w.forEach(function (f) { f(); }); }
+    });
+    return p.then(function (res) { return checkRes(res, 0, true); });
+  }
+  function whenIdle() { return WQ.pending ? new Promise(function (r) { WQ.waiters.push(r); }) : Promise.resolve(); }
+  /** Simpan optimistik: UI dikemas kini serta-merta; onFail memulihkan keadaan dan memaparkan ralat. */
+  function optimistic(action, payloadFn, onOk, onFail) {
+    call(action, payloadFn, { write: true }).then(function (r) {
+      if (r && r.ok) return onOk && onOk(r);
+      WQ.failed++;
+      if (onFail) onFail(r || {}); else toast('Perubahan TIDAK disimpan: ' + ((r && r.message) || 'Ralat.'));
+    }, function () { WQ.failed++; });
+  }
+  // C5 / PD-5C-1 — penunjuk kecil: "Menyimpan…" sentiasa kelihatan sehingga semua tulisan selesai; "Mengemas kini…" semasa semakan latar.
+  function syncInd() {
+    var el = $('#sync');
+    if (!el) { el = document.createElement('div'); el.id = 'sync'; el.className = 'sync hidden'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+    var txt = WQ.pending ? 'Menyimpan…' : (RC.reval ? 'Mengemas kini…' : '');
+    if (el.textContent !== txt) el.textContent = txt;
+    el.classList.toggle('hidden', !txt);
+    el.classList.toggle('saving', !!WQ.pending);
+  }
+  window.addEventListener('beforeunload', function (e) {
+    if (WQ.pending) { e.preventDefault(); e.returnValue = 'Perubahan masih disimpan. Tunggu sehingga "Menyimpan…" hilang.'; return e.returnValue; }
+  });
+  // Ujian Iterasi 5C (DEV SAHAJA): akses baca ke keadaan cache/gilir dan panggilan aplikasi. Tiada dalam binaan PROD (ENV gate).
+  if (CFG.ENV === 'DEV') window.__KARIS_TEST__ = Object.freeze({
+    call: function (a, p, o) { return call(a, p, o); }, rcKeys: function () { return Object.keys(RC.map); },
+    rcGet: function (a, p) { var e = RC.map[rcKey(a, p)]; return e ? JSON.parse(e.json) : null; },
+    gen: function () { return RC.gen; }, pending: function () { return WQ.pending; }, start: function (t) { startSession(t); }
+  });
+  // C2 — pramuat skrin biasa selepas log masuk (berturut, di latar). Berhenti jika pengguna menavigasi.
+  function preload() {
+    var seq0 = S.pageSeq, list;
+    var open = function (route) { return S.nav.some(function (m) { return m.route === route && m.state === 'OPEN'; }); };
+    if (S.me.role === 'SUPER_ADMIN') list = [['admin.teachers', saTeacherState], ['admin.payments', { status: saPayStatus }]];
+    else list = [open('borang') ? ['form.list', blPayload()] : null, open('kelas') ? ['class.list', { year: yearSel() }] : null].filter(Boolean);
+    var next = function (i) {
+      if (i >= list.length || S.pageSeq !== seq0 || !S.token) return;
+      var k = rcKey(list[i][0], list[i][1]);
+      if (RC.map[k]) return next(i + 1);
+      var g = RC.gen;
+      whenIdle().then(function () { return API.call(list[i][0], list[i][1], { token: S.token }); }).then(function (res) {
+        if (res && res.ok && g === RC.gen && RC.tok === S.token) rcPut(k, res);
+        next(i + 1);
+      });
+    };
+    rcTok(); next(0);
   }
 
   // ------------------------------------------------------------ Borang
@@ -131,7 +258,7 @@
       return call('auth.login', { username: d.username, password: d.password }).then(function (res) {
         if (!res.ok) { showErrors(form, { ok: false, message: res.message }); $('#f-password').value = ''; return; }
         if (res.mfaRequired) return renderMfa(res.mfaToken);
-        startSession(res.token);
+        startSession(res.token, res.session);
       });
     });
   }
@@ -148,7 +275,7 @@
     onSubmit($('#mfa'), function (d, form) {
       return call('auth.mfaVerify', { mfaToken: mfaToken, code: d.code }).then(function (res) {
         if (!res.ok) return showErrors(form, { ok: false, message: res.message });
-        startSession(res.token);
+        startSession(res.token, res.session);
       });
     });
   }
@@ -258,10 +385,12 @@
   }
 
   // ------------------------------------------------------------ Sesi
-  function startSession(token) {
+  function startSession(token, sess) {
     S.token = token; store('karis.t', token);
+    rcTok();
     app.innerHTML = '<div class="spinner" aria-label="Memuatkan"></div>';
-    call('session.load').then(function (res) {
+    // S2 (5C): respons log masuk membawa muatan session.load — tiada panggilan kedua.
+    (sess && sess.ok ? Promise.resolve(sess) : call('session.load')).then(function (res) {
       if (!res.ok) return renderLogin(res.message, 'err');
       S.me = res.me;
       if (res.me.mustChange) return renderMustChange();
@@ -269,19 +398,30 @@
       S.lastAct = Date.now();
       renderShell();
       go(S.me.role === 'SUPER_ADMIN' ? 'sa-dashboard' : 'dashboard', true);
+      setTimeout(preload, 300);
     }).catch(function () {});
   }
   function endSession(msg, kind) {
     S.token = null; S.me = null; store('karis.t', null);
+    RC.map = {}; RC.tok = null; RC.gen++;
     renderLogin(msg, kind || 'info');
   }
-  function logout() {
+  function logout(auto) {
     if (!S.token) return renderLogin();
+    // PD-5C-1: tulisan latar belum selesai → amaran sebelum log keluar (log keluar automatik menunggu tulisan selesai).
+    if (WQ.pending) {
+      if (auto === true) return whenIdle().then(function () { logout(true); });
+      return UI.confirm({ title: 'Perubahan masih disimpan', body: 'Ada perubahan yang belum selesai disimpan. Jika anda log keluar sekarang, perubahan itu mungkin tidak disimpan.', ok: 'Log keluar juga' })
+        .then(function (ok) { if (ok) doLogout(); });
+    }
+    doLogout();
+  }
+  function doLogout() {
     call('auth.logout').then(function () { endSession('Anda telah log keluar.', 'ok'); }).catch(function () { endSession('Anda telah log keluar.', 'ok'); });
   }
   // Log keluar automatik selepas 60 minit tidak aktif (pelayan juga menguatkuasakan).
   ['click', 'keydown', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, function () { S.lastAct = Date.now(); }, { passive: true }); });
-  setInterval(function () { if (S.token && Date.now() - S.lastAct > S.idleMin * 60000) logout(); }, 30000);
+  setInterval(function () { if (S.token && Date.now() - S.lastAct > S.idleMin * 60000) logout(true); }, 30000);
 
   // ------------------------------------------------------------ Kerangka + sidebar
   var GROUPS = {
@@ -307,7 +447,7 @@
       '<button class="iconbtn mobile-only" id="menubtn" aria-label="Buka menu" aria-controls="sidebar" aria-expanded="false">' + icon('util-menu') + '</button>' +
       '<div class="title" id="pagetitle"></div>' +
       '</header><div id="yearbar" class="yearbar" role="status" hidden></div><main class="content" id="content" tabindex="-1"></main></div></div>';
-    $('#logout').onclick = logout;
+    $('#logout').onclick = function () { logout(); };
     bindInstall();
     $('#railbtn').onclick = function () {
       var sh = $('#shell'); var on = !sh.classList.contains('rail');
@@ -530,7 +670,7 @@
 
   // ------------------------------------------------------------ Penghala halaman
   var PAGES = {};
-  function go(route, initial) {
+  function go(route, initial, force) {
     if (route === 'sa-akan-datang/tetapan') route = 'sa-tetapan'; // NAV DEV lama (Setup sebelum Iterasi 1B)
     var dirtyMsg = S.route === 'rancangan-tahunan' && route !== S.route && RT.dirty ? 'Perubahan Rancangan Tahunan belum disimpan akan hilang.'
       : S.route === 'borang-isi' && route !== S.route && BF.dirty ? 'Perubahan borang belum disimpan akan hilang.' : '';
@@ -538,20 +678,39 @@
       UI.confirm({ title: 'Perubahan belum disimpan', body: dirtyMsg, ok: 'Tinggalkan halaman' }).then(function (ok) { if (ok) { RT.dirty = false; BF.dirty = false; go(route, initial); } });
       return;
     }
+    // C4: navigasi keluar ditahan sehingga tulisan latar selesai; jika tulisan gagal, kekal di skrin ini (ralat dipaparkan).
+    if (WQ.pending && route !== S.route && !force) {
+      var f0 = WQ.failed;
+      syncInd(); toast('Menunggu simpanan selesai…');
+      whenIdle().then(function () { if (WQ.failed === f0) go(route, initial); });
+      return;
+    }
     if (S.route === 'rancangan-tahunan') RT.dirty = false;
     if (S.route === 'borang-isi') BF.dirty = false;
     S.route = route; S.pageSeq++;
+    if (window.__KARIS_PERF__) window.__KARIS_PERF__.nav.push({ route: route, seq: S.pageSeq, t0: Date.now(), ready: null });
     openDrawer(false); hideFly();
     renderNav();
-    var m = S.nav.concat([HELP_ITEM]).filter(function (x) { return x.route === route || (x.key === 'SA_SETTINGS' && (route === 'sa-tetapan' || route === 'sa-sekolah')); })[0];
-    $('#pagetitle').textContent = m ? m.label : '';
+    var pg = pageOf(route);
+    $('#pagetitle').textContent = pg.m ? pg.m.label : '';
     var c = $('#content');
     c.innerHTML = UI.skeleton(4);
     if (!initial) c.focus();
-    var key = route.indexOf('modul/') === 0 ? 'modul' : (route.indexOf('sa-akan-datang/') === 0 || route === 'bantuan' ? 'sa-soon' : route);
-    (PAGES[key] || pageMissing)(m);
+    var seq = S.pageSeq;
+    // C5: rangka + nota masa selepas 1.5 s (panggilan pertama ke pelayan biasanya 3–5 saat)
+    setTimeout(function () { var sk = seq === S.pageSeq && $('#content .skeleton'); if (sk && !$('.sk-note', sk)) sk.insertAdjacentHTML('beforeend', '<p class="sk-note small muted">Memuatkan… (biasanya 3–5 saat)</p>'); }, 1500);
+    pg.fn(pg.m);
   }
-  function content(html) { $('#content').innerHTML = html; }
+  function pageOf(route) {
+    var m = S.nav.concat([HELP_ITEM]).filter(function (x) { return x.route === route || (x.key === 'SA_SETTINGS' && (route === 'sa-tetapan' || route === 'sa-sekolah')); })[0];
+    var key = route.indexOf('modul/') === 0 ? 'modul' : (route.indexOf('sa-akan-datang/') === 0 || route === 'bantuan' ? 'sa-soon' : route);
+    return { m: m, fn: PAGES[key] || pageMissing };
+  }
+  function content(html) {
+    $('#content').innerHTML = html;
+    var P = window.__KARIS_PERF__, n = P && P.nav[P.nav.length - 1];
+    if (n && n.seq === S.pageSeq && !n.ready) n.ready = Date.now() - n.t0; // 5C: masa skrin boleh digunakan (DEV)
+  }
   function errorBox(res) { content(UI.error(res && res.message || 'Ralat.')); }
   document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-ui-retry]') && S.route) go(S.route); });
   function pageMissing() { content('<div class="empty">Halaman tidak dijumpai.</div>'); }
@@ -651,6 +810,19 @@
         onPick: function (sc) { if (sc.state && stSel.value !== sc.state) stSel.value = sc.state; } });
       onSubmit($('#prof'), function (d, form) {
         d.version = version; schoolPayload(d);
+        if (!d.schoolUnlisted) {
+          // C4: optimistik; gagal → nama asal dipulihkan + ralat medan.
+          var oldName = S.me.fullName;
+          S.me.fullName = d.fullName; var un0 = $('.ucard .uname'); if (un0) un0.textContent = d.fullName;
+          toast('Profil disimpan.');
+          optimistic('profile.save', function () { d.version = version; return d; }, function (r) { version = r.version; if (r.warning) toast(r.warning); },
+            function (r) {
+              S.me.fullName = oldName; var un1 = $('.ucard .uname'); if (un1) un1.textContent = oldName;
+              if (S.route === 'profil' && document.contains(form)) showErrors(form, r);
+              toast('Profil TIDAK disimpan: ' + (r.message || 'Ralat.'));
+            });
+          return Promise.resolve();
+        }
         return call('profile.save', d, { write: true }).then(function (r) {
           if (!r.ok) return showErrors(form, r);
           version = r.version; toast('Profil disimpan.' + (r.warning ? ' ' + r.warning : ''));
@@ -761,15 +933,18 @@
   };
 
   // ------------------------------------------------------------ Guru: modul belum dibina (entitlement di pelayan)
+  // C3 / PD-5C-3 (Iterasi 5C): skrin "akan datang" tiada data — status kunci daripada nav (dikira pelayan dalam session.load).
+  // Semua tindakan berdata tetap disemak semakEntitlement di pelayan.
   PAGES.modul = function (m) {
     if (!m) return pageMissing();
-    call('modul.buka', { feature: m.feature }).then(function (r) {
-      if (!r.ok) {
-        return content('<div class="section empty">' + icon('util-kunci') + '<h2>' + esc(m.label) + '</h2><p>' + esc(r.message) + '</p>' +
-          '<button class="btn primary" data-go="pakej">Lihat Pakej Langganan</button></div>');
-      }
-      content('<div class="section empty">' + icon(m.icon) + '<h2>' + esc(m.label) + '</h2><p><span class="badge pri">Akan datang</span></p><p class="muted">' + esc(r.message) + '</p></div>');
-    }).then(function () { $all('[data-go]').forEach(function (b) { b.onclick = function () { go(b.dataset.go); }; }); });
+    if (m.state === 'LOCKED') {
+      content('<div class="section empty">' + icon('util-kunci') + '<h2>' + esc(m.label) + '</h2><p>' +
+        esc(m.lockLabel && m.lockLabel !== 'Langganan' ? 'Fungsi ini memerlukan pakej ' + m.lockLabel + '.' : 'Fungsi ini memerlukan langganan aktif. Sila lihat Pakej Langganan.') + '</p>' +
+        '<button class="btn primary" data-go="pakej">Lihat Pakej Langganan</button></div>');
+    } else {
+      content('<div class="section empty">' + icon(m.icon) + '<h2>' + esc(m.label) + '</h2><p><span class="badge pri">Akan datang</span></p><p class="muted">Modul ini akan dibina dalam iterasi akan datang.</p></div>');
+    }
+    $all('[data-go]').forEach(function (b) { b.onclick = function () { go(b.dataset.go); }; });
   };
 
   // ------------------------------------------------------------ Super Admin
@@ -1435,16 +1610,29 @@
       busy(pr, true); call('plan.print', { year: d.year, planId: p.id }).then(function (r) { busy(pr, false); if (!r.ok) return toast(r.message || 'Ralat.'); printPlan(r, RT.codes); });
     };
   }
-  function rtSave() {
+  /** wait: tunggu jawapan pelayan (Muktamadkan). Tanpa wait: simpan optimistik (C4) — UI terus "Disimpan"; gagal → kembali "belum disimpan" + ralat. */
+  function rtSave(wait) {
     var d = RT.d, p = d.plan;
     var bad = RT.items.filter(function (it) { return it.budget && !/^\d{1,7}(\.\d{1,2})?$/.test(String(it.budget).trim()); });
     if (bad.length) { toast('Anggaran RM tidak sah pada ' + bad.length + ' item (nombor ≥ 0, 2 tempat perpuluhan).'); return Promise.resolve(false); }
-    return call('plan.save', { year: d.year, planId: p.id, baseVersion: p.version, showCodes: RT.codes,
-      items: RT.items.map(function (it) { return { month: it.month, week: it.week, code: it.code, budget: it.budget, source: it.source }; }) }, { write: true }).then(function (r) {
-      if (!r.ok) { toast(r.code === 'CONFLICT' ? 'Rancangan telah dikemas kini di sesi lain. Muat semula halaman.' : (r.message || 'Ralat.')); return false; }
-      p.version = r.version; RT.dirty = false; var b = $('#rt-dirty'); if (b) b.classList.add('hidden');
-      toast('Disimpan. Liputan ' + r.coverage.count + '/' + r.coverage.total + '.'); return true;
-    });
+    var codes = RT.codes, items = RT.items.map(function (it) { return { month: it.month, week: it.week, code: it.code, budget: it.budget, source: it.source }; });
+    var payload = function () { return { year: d.year, planId: p.id, baseVersion: p.version, showCodes: codes, items: items }; };
+    var badge = function (show) { var b = $('#rt-dirty'); if (b && RT.d === d) b.classList.toggle('hidden', !show); };
+    var fail = function (r) {
+      if (RT.d === d) { RT.dirty = true; badge(true); }
+      toast((wait ? '' : 'Rancangan Tahunan TIDAK disimpan: ') + (r.code === 'CONFLICT' ? 'Rancangan telah dikemas kini di sesi lain. Muat semula halaman.' : (r.message || 'Ralat.')));
+    };
+    if (wait) {
+      return call('plan.save', payload, { write: true }).then(function (r) {
+        if (!r.ok) { fail(r); return false; }
+        p.version = r.version; RT.dirty = false; badge(false);
+        toast('Disimpan. Liputan ' + r.coverage.count + '/' + r.coverage.total + '.'); return true;
+      });
+    }
+    RT.dirty = false; badge(false);
+    var c = rtCoverage(); toast('Disimpan. Liputan ' + c.n + '/' + c.total + '.');
+    optimistic('plan.save', payload, function (r) { p.version = r.version; }, fail);
+    return Promise.resolve(true);
   }
   function rtFinalize() {
     var c = rtCoverage();
@@ -1454,7 +1642,7 @@
     $('#mclose').onclick = closeModal;
     $('#mok').onclick = function () {
       busy($('#mok'), true);
-      (RT.dirty ? rtSave() : Promise.resolve(true)).then(function (ok) {
+      (RT.dirty ? rtSave(true) : whenIdle().then(function () { return true; })).then(function (ok) {
         if (!ok) { closeModal(); return; }
         return call('plan.finalize', { year: RT.d.year, planId: RT.d.plan.id, baseVersion: RT.d.plan.version }, { write: true }).then(function (r) {
           closeModal(); if (!r.ok) return toast(r.message || 'Ralat.'); toast('Rancangan dimuktamadkan.'); rtLoad({ grade: RT.d.grade });
@@ -1599,7 +1787,7 @@
 
   // ---------- Pengurusan Kelas
   var KL = { d: null, id: '' };
-  PAGES.kelas = function (m) { KL.m = m || KL.m; klLoad(); };
+  PAGES.kelas = function (m) { KL.m = m || KL.m; if (KL.local && KL.d) { KL.local = false; return klRender(); } klLoad(); };
   function klLoad(then) {
     call('class.list', { year: yearSel() }).then(function (r) {
       if (!r.ok) return r.code === 'ENTITLEMENT' ? lockedPage(KL.m, r) : errorBox(r);
@@ -1654,6 +1842,16 @@
     onSubmit($('#klf'), function (v, form) {
       var payload = { year: d.year, name: v.name, grade: Number(k && k.hasForms ? k.grade : v.grade) };
       if (k) { payload.classId = k.id; payload.baseVersion = k.version; }
+      if (k && k.scheduleSet && payload.grade === Number(k.grade)) {
+        // C4: suntingan nama kelas — optimistik; gagal → nama asal dipulihkan.
+        var old = { name: k.name, label: k.label };
+        k.name = v.name.trim().replace(/\s+/g, ' '); k.label = new RegExp('^' + k.grade + '(\\s|$)').test(k.name) ? k.name : k.grade + ' ' + k.name;
+        closeModal(); toast('Kelas disimpan.'); if (S.route === 'kelas') klRender();
+        optimistic('class.save', function () { payload.baseVersion = k.version; return payload; },
+          function (r) { if (r.cls) Object.assign(k, r.cls); if (S.route === 'kelas' && KL.d) klRender(); },
+          function (r) { k.name = old.name; k.label = old.label; if (S.route === 'kelas' && KL.d) klRender(); toast('Kelas TIDAK disimpan: ' + (r.message || 'Ralat.')); });
+        return Promise.resolve();
+      }
       return call('class.save', payload, { write: true }).then(function (r) {
         if (!r.ok) return showErrors(form, r);
         closeModal(); toast('Kelas disimpan.');
@@ -1727,19 +1925,33 @@
         .map(function (tr) { return { day: Number(tr.dataset.day), start: $('.jd-s', tr).value, end: $('.jd-e', tr).value }; });
       var payload = { year: d.year, classId: k.id, sessions: sessions, baseVersion: k.version };
       if (k.needsAssembly) payload.assemblyDay = $('#f-assemblyDay').value;
-      return call('class.schedule', payload, { write: true }).then(function (r) {
-        if (!r.ok) return showErrors(f, r);
-        toast('Jadual disimpan (' + r.minutes + ' minit seminggu).' + (r.warning ? ' ' + r.warning : ''));
-        klLoad(function () { go('kelas'); });
-      });
+      var incomplete = sessions.some(function (x) { return !x.start || !x.end || x.end <= x.start; }) || (k.needsAssembly && !payload.assemblyDay);
+      if (incomplete || !sessions.length) {
+        // Pengesahan pelayan diperlukan untuk memaparkan ralat medan: tunggu jawapan.
+        return call('class.schedule', payload, { write: true }).then(function (r) {
+          if (!r.ok) return showErrors(f, r);
+          toast('Jadual disimpan (' + r.minutes + ' minit seminggu).' + (r.warning ? ' ' + r.warning : ''));
+          klLoad(function () { go('kelas'); });
+        });
+      }
+      // C4: optimistik — senarai kelas terus dipaparkan; ringkasan jadual dikemas kini apabila pelayan menjawab.
+      var old = { sessions: k.sessions, assemblyDay: k.assemblyDay, scheduleSet: k.scheduleSet, summary: k.summary, minutes: k.minutes, warning: k.warning };
+      k.sessions = sessions; k.assemblyDay = payload.assemblyDay || k.assemblyDay; k.scheduleSet = true; k.summary = 'Menyimpan jadual…'; k.warning = '';
+      toast('Jadual disimpan.');
+      optimistic('class.schedule', function () { payload.baseVersion = k.version; return payload; },
+        function (r) { if (r.cls) Object.assign(k, r.cls); if (r.warning) toast(r.warning); if (S.route === 'kelas' && KL.d) klRender(); },
+        function (r) { Object.assign(k, old); if (S.route === 'kelas' && KL.d) klRender(); toast('Jadual TIDAK disimpan: ' + (r.message || 'Ralat.')); });
+      KL.local = true; go('kelas', false, true); // senarai daripada data tempatan (tanpa menunggu pelayan)
+      return Promise.resolve();
     });
   }
 
   // ---------- Senarai borang
   var BL = { classId: '', month: 0, status: '', page: 1 };
+  function blPayload() { return { year: yearSel(), classId: BL.classId, month: BL.month, status: BL.status, page: BL.page }; }
   PAGES.borang = function (m) {
     BL.m = m || BL.m;
-    call('form.list', { year: yearSel(), classId: BL.classId, month: BL.month, status: BL.status, page: BL.page }).then(function (r) {
+    call('form.list', blPayload()).then(function (r) {
       if (!r.ok) return r.code === 'ENTITLEMENT' ? lockedPage(BL.m, r) : errorBox(r);
       BL.d = r;
       var opt = function (v, l, cur) { return '<option value="' + esc(v) + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + esc(l) + '</option>'; };
@@ -1912,7 +2124,14 @@
     return true;
   }
   function bfReload(formId, rowId) { BF.req = { mode: 'load', formId: formId || BF.d.form.id, rowId: rowId || '' }; PAGES['borang-isi'](); }
-  function bfSave() { return call('form.save', bfPayload(), { write: true }); }
+  /** Muatan diambil semasa klik; rowId/versi dinilai apabila giliran tulisan tiba (selepas simpanan optimistik sebelumnya). */
+  function bfSave() {
+    var p = bfPayload(), r = BF.d;
+    return call('form.save', function () { if (!r.isNew) { p.rowId = r.form.rowId; p.baseVersion = r.form.version; } return p; }, { write: true }).then(function (res) {
+      if (res.ok && !r.isNew) { r.form.version = res.version; r.form.rowId = res.rowId; }
+      return res;
+    });
+  }
   function bfBind() {
     var r = BF.d, v = BF.v;
     $('#bf-back').onclick = function () { go('borang'); };
@@ -1939,7 +2158,18 @@
     };
     $all('input[name="bf-el"]').forEach(function (x) { x.onchange = function () { bfCollect(); BF.dirty = true; bfRender(); }; });
     var btn = function (id, fn) { var b = $(id); if (b) b.onclick = function () { busy(b, true); Promise.resolve(fn()).then(function () { busy(b, false); }, function () { busy(b, false); }); }; };
-    btn('#bf-save', function () { return bfSave().then(function (res) { if (bfAfter(res, 'Draf disimpan.')) bfReload(res.formId); }); });
+    btn('#bf-save', function () {
+      if (r.isNew) return bfSave().then(function (res) { if (bfAfter(res, 'Draf disimpan.')) bfReload(res.formId); });
+      // C4: draf sedia ada — optimistik; gagal → borang kembali "belum disimpan" dengan ralat medan.
+      var p = bfPayload(), d0 = BF.d;
+      BF.dirty = false; toast('Draf disimpan.');
+      optimistic('form.save', function () { p.rowId = r.form.rowId; p.baseVersion = r.form.version; return p; },
+        function (res) { r.form.version = res.version; r.form.rowId = res.rowId; if (res.warnings && res.warnings.length) toast(res.warnings.join(' ')); },
+        function (res) {
+          if (BF.d === d0 && S.route === 'borang-isi') { BF.dirty = true; if ($('#bff')) showErrors($('#bff'), res); }
+          toast('Draf TIDAK disimpan: ' + (res.message || 'Semak medan borang.'));
+        });
+    });
     btn('#bf-complete', function () {
       return UI.confirm({ title: 'Tandakan Lengkap', body: 'Borang Lengkap tidak boleh diubah. Pindaan mencipta versi baharu.', ok: 'Tandakan Lengkap', danger: false }).then(function (ok) { if (!ok) return;
       return bfSave().then(function (res) {

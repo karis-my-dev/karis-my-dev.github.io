@@ -64,11 +64,11 @@ async function cdp() {
   let list; for (let i = 0; i < 50; i++) { try { list = await (await fetch('http://127.0.0.1:' + DBG + '/json/list')).json(); break; } catch (e) { await sleep(200); } }
   const page = list.find(t => t.type === 'page');
   const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
-  let id = 0; const pend = {};
-  ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && pend[d.id]) { pend[d.id](d); delete pend[d.id]; } };
+  let id = 0; const pend = {}; const lis = {};
+  ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && pend[d.id]) { pend[d.id](d); delete pend[d.id]; } else if (d.method && lis[d.method]) lis[d.method].forEach(f => f(d.params)); };
   const send = (method, params = {}) => new Promise((res, rej) => { const i = ++id; pend[i] = d => d.error ? rej(new Error(method + ': ' + d.error.message)) : res(d.result); ws.send(JSON.stringify({ id: i, method, params })); });
   const ev = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text + ' ' + (r.exceptionDetails.exception || {}).description); return r.result.value; };
-  return { send, ev, close: () => { try { ws.close(); } catch (e) {} ch.kill(); setTimeout(() => { try { fs.rmSync(prof, { recursive: true, force: true }); } catch (e) {} }, 1500); } };
+  return { send, ev, on: (m, f) => (lis[m] = lis[m] || []).push(f), off: m => { delete lis[m]; }, close: () => { try { ws.close(); } catch (e) {} ch.kill(); setTimeout(() => { try { fs.rmSync(prof, { recursive: true, force: true }); } catch (e) {} }, 1500); } };
 }
 
 async function idle(c, max = 45000) {
@@ -191,10 +191,154 @@ async function printTests(c) {
   fs.writeFileSync(path.join(OUT, 'print.json'), JSON.stringify(res, null, 1));
 }
 
+// Iterasi 5C: masa navigasi pelayar (DEV; __KARIS_PERF__ dalam memori). Setiap menu dibuka dua kali (pertama, kedua).
+async function perfNav(c) {
+  const res = { boot: {}, nav: [] };
+  for (const role of ['teacher', 'sa']) {
+    const T0 = Date.now();
+    await c.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await c.send('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/' }); await sleep(600);
+    await c.ev('sessionStorage.clear(); sessionStorage.setItem("karis.t", ' + JSON.stringify(TOK[role]) + '); true');
+    const T1 = Date.now();
+    await c.send('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/' });
+    let boot = null;
+    for (let i = 0; i < 240 && !boot; i++) { boot = await c.ev("(function(){ var P = window.__KARIS_PERF__; var n = P && P.nav[0]; return n && n.ready != null ? { route: n.route, readyAt: n.t0 + n.ready, calls: P.calls.map(function(x){ return { a: x.action, ms: x.ms, s: x.server && x.server.total }; }) } : null; })()"); if (!boot) await sleep(100); }
+    if (boot) boot.ms = boot.readyAt - T1;
+    res.boot[role] = boot; console.log('boot ' + role + ': ' + (boot ? boot.ms + ' ms, ' + boot.route + ', panggilan ' + boot.calls.map(x => x.a + ' ' + x.ms).join(', ') : 'tiada'));
+    await c.ev("(function(){ if (window.__wrapped) return; window.__wrapped = 1; window.__pending = 0; var f = window.fetch; window.fetch = function(){ window.__pending++; return f.apply(this, arguments).finally(function(){ window.__pending--; }); }; })(); true");
+    await idle(c);
+    const routes = await c.ev("Array.prototype.map.call(document.querySelectorAll('.mi[data-route]'), function(b){ return b.dataset.route; }).filter(function(r, i, a){ return a.indexOf(r) === i && r !== 'bantuan'; })");
+    for (const pass of [1, 2]) for (const r of routes) {
+      const t = await c.ev("(function(){ var b = document.querySelector('.mi[data-route=\"" + r + "\"]'); if (!b) return null; var t = Date.now(); b.click(); return t; })()");
+      if (!t) continue;
+      let done = null;
+      for (let i = 0; i < 600 && !done; i++) {
+        done = await c.ev("(function(){ var P = window.__KARIS_PERF__, n = P.nav[P.nav.length - 1]; if (!n || n.route !== " + JSON.stringify(r) + " || n.ready == null || window.__pending > 0) return null; return { ready: n.ready, calls: P.calls.filter(function(x){ return x.t0 >= " + t + "; }).map(function(x){ return { a: x.action, ms: x.ms, s: x.server && x.server.total }; }) }; })()");
+        if (!done) await sleep(100);
+      }
+      await sleep(300);
+      const row = { role, route: r, pass, ready: done ? done.ready : -1, calls: done ? done.calls : [] };
+      res.nav.push(row);
+      console.log(role + ' ' + pass + ' ' + r + ': ' + row.ready + ' ms · ' + row.calls.length + ' panggilan (' + row.calls.map(x => x.a + ' ' + x.ms + '/' + x.s).join(', ') + ')');
+    }
+  }
+  fs.writeFileSync(path.join(OUT, 'perfnav.json'), JSON.stringify(res, null, 1));
+}
+
+// Iterasi 5C Peringkat 2 — ujian pelayar (DEV, data rekaan): penunjuk "Menyimpan…", amaran beforeunload dan log keluar
+// semasa tulisan latar, pemulangan simpan optimistik (CONFLICT sebenar), data basi tidak menimpa data baharu, cache A/B.
+async function t5c(c0) {
+  const c = Object.assign({}, c0, { ev: e => Promise.race([c0.ev(e), sleep(70000).then(() => { throw new Error('ev tamat masa: ' + e.slice(0, 80)); })]) });
+  const R = []; const okk = (cond, name, x) => { R.push((cond ? 'LULUS ' : 'GAGAL ') + name + (x ? ' — ' + x : '')); console.log(R[R.length - 1]); };
+  const API = require(path.join(__dirname, '..', '..', 'app', 'tools', 'devclient.js'));
+  const waitFor = async (js, ms = 30000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await c.ev(js); if (v) return v; await sleep(200); } return null; };
+  const realClick = async sel => {
+    const r = await c.ev("(function(){ var b = document.querySelector(" + JSON.stringify(sel) + "); if (!b) return null; b.scrollIntoView({block:'center'}); var q = b.getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2 }; })()");
+    if (!r) throw new Error('tiada ' + sel);
+    for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 });
+  };
+  const toasts = () => c.ev("Array.prototype.map.call(document.querySelectorAll('#toast .t'), function(t){ return t.textContent; }).join(' | ')");
+  const nav = async route => { await c.ev("document.querySelector('.mi[data-route=\"" + route + "\"]').click(); true"); await sleep(400); await idle(c); };
+  await c.send('Page.enable');
+  // Pemintas Fetch: tahan permintaan terpilih (tidak dihantar ke pelayan) sehingga dilepaskan
+  let holdRule = null; const held = [];
+  c.on('Fetch.requestPaused', p => {
+    const rule = holdRule;
+    if (rule && rule(p)) { held.push(p.requestId); holdRule = null; return; }
+    if (rule && holdRule !== rule) return; // peraturan telah meneruskan permintaan ini sendiri
+    c.send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
+  });
+  const release = async () => { while (held.length) await c.send('Fetch.continueRequest', { requestId: held.shift() }).catch(() => {}); };
+  await c.send('Fetch.enable', { patterns: [{ urlPattern: '*script.google*', requestStage: 'Request' }] });
+
+  console.log('[t5c] 1'); // --- 1. Penunjuk, beforeunload, amaran log keluar (tulisan latar ditahan)
+  await login(c, TOK.teacher); console.log('[t5c] login'); await nav('rancangan-tahunan'); console.log('[t5c] nav');
+  console.log('[t5c] rt-save', await waitFor("!!document.querySelector('#rt-save')", 20000));
+  holdRule = p => p.request.method === 'POST' && /"plan\.save"/.test(p.request.postData || '');
+  await realClick('#rt-save');
+  await sleep(500);
+  const ind = await c.ev("(function(){ var e = document.getElementById('sync'); return e && !e.classList.contains('hidden') ? e.textContent : ''; })()");
+  okk(held.length === 1 && ind === 'Menyimpan…', 'penunjuk "Menyimpan…" kelihatan semasa tulisan latar', 'ditahan ' + held.length + ', teks "' + ind + '"');
+  okk(/Disimpan/.test(await toasts()), 'simpan optimistik: "Disimpan" serta-merta (sebelum jawapan pelayan)');
+  let dlg = null; c.on('Page.javascriptDialogOpening', p => { dlg = p; c.send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {}); });
+  c.send('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/' }).catch(() => {});
+  for (let i = 0; i < 20 && !dlg; i++) await sleep(200);
+  okk(!!dlg && dlg.type === 'beforeunload', 'amaran beforeunload apabila tab ditutup/dimuat semula semasa tulisan belum selesai', dlg ? dlg.type : 'tiada dialog');
+  c.off('Page.javascriptDialogOpening');
+  await c.ev("document.getElementById('logout').click(); true"); await sleep(400);
+  const lw = await c.ev("(function(){ var d = document.querySelector('.ui-confirm'); return d ? d.textContent : ''; })()");
+  okk(/Perubahan masih disimpan/.test(lw), 'amaran semasa log keluar jika tulisan belum selesai');
+  await c.ev("(function(){ var b = document.querySelectorAll('.ui-confirm button'); b[0].click(); return true; })()");
+  okk(await c.ev("!!window.KARIS_CONFIG && sessionStorage.getItem('karis.t') !== null"), 'batal log keluar: sesi kekal');
+  await release();
+  const gone = await waitFor("(function(){ var e = document.getElementById('sync'); return !e || e.classList.contains('hidden'); })()", 40000);
+  okk(!!gone && (await c.ev('window.__KARIS_TEST__.pending()')) === 0, 'penunjuk hilang selepas tulisan selesai');
+  dlg = null; c.on('Page.javascriptDialogOpening', p => { dlg = p; c.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); });
+  await c.send('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/' }); await sleep(2500);
+  okk(!dlg, 'tiada amaran beforeunload selepas tulisan selesai'); c.off('Page.javascriptDialogOpening');
+
+  console.log('[t5c] 2'); // --- 2. Pemulangan simpan optimistik (CONFLICT sebenar: rancangan diubah di "sesi lain")
+  await login(c, TOK.teacher); await nav('rancangan-tahunan');
+  await waitFor("!!document.querySelector('#rt-save')", 20000);
+  const L = await API.api({ action: 'plan.load', token: TOK.teacher, payload: { year: TOK.year, grade: 2 } });
+  const other = await API.api({ action: 'plan.save', token: TOK.teacher, opId: 'x' + Date.now(), payload: { year: TOK.year, planId: L.plan.id, baseVersion: L.plan.version, items: L.items.map(x => ({ month: x.month, week: x.week, code: x.code })) } });
+  await realClick('#rt-save'); await sleep(300);
+  const t1 = await toasts();
+  const failT = await waitFor("(function(){ var t = Array.prototype.map.call(document.querySelectorAll('#toast .t'), function(x){ return x.textContent; }).join(' | '); return /TIDAK disimpan/.test(t) ? t : ''; })()", 40000);
+  const dirtyShown = await c.ev("(function(){ var b = document.getElementById('rt-dirty'); return !!b && !b.classList.contains('hidden'); })()");
+  okk(other.ok && /Disimpan/.test(t1) && !!failT && dirtyShown, 'simpanan gagal: UI kembali "belum disimpan" + ralat; tiada "Disimpan" palsu kekal', failT ? failT.slice(0, 90) : 'tiada toast gagal');
+
+  console.log('[t5c] 3'); // --- 3. Data basi tidak menimpa data baharu (semakan latar lama tiba selepas tulisan)
+  await login(c, TOK.teacher);
+  const y = TOK.year, P = JSON.stringify({ year: y }), KEY = 'class.list|' + P;
+  // Nota: bacaan aplikasi bagi halaman yang telah berubah sengaja tidak diselesaikan (checkRes) — ujian mencetus dan meninjau cache.
+  await c.ev("window.__KARIS_TEST__.call('class.list', " + P + "); true");
+  okk(!!(await waitFor("window.__KARIS_TEST__.rcKeys().indexOf(" + JSON.stringify(KEY) + ") >= 0", 30000)), 'bacaan class.list dicache dalam memori');
+  await sleep(1700);
+  // Tahan GET googleusercontent selepas POST class.list: pelayan SUDAH membaca data lama; jawapannya tiba selepas tulisan.
+  let armed = false;
+  holdRule = p => {
+    if (p.request.method === 'POST' && /"class\.list"/.test(p.request.postData || '')) { armed = true; c.send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {}); holdRule = q => armed && q.request.method === 'GET' && /googleusercontent/.test(q.request.url); return false; }
+    return false;
+  };
+  await c.ev("window.__KARIS_TEST__.call('class.list', " + P + "); true"); // dari cache + semakan latar (jawapan ditahan)
+  for (let i = 0; i < 80 && !held.length; i++) await sleep(250);
+  const cl = await API.api({ action: 'class.list', token: TOK.teacher, payload: { year: y } });
+  const k = cl.classes.find(x => x.id === TOK.classId);
+  const newName = 'Bestari Segar ' + (Date.now() % 1000);
+  await c.ev("window.__w5c = null; window.__KARIS_TEST__.call('class.save', { year: " + y + ", classId: " + JSON.stringify(k.id) + ", grade: 2, name: " + JSON.stringify(newName) + ", baseVersion: " + k.version + " }, { write: true }).then(function(r){ window.__w5c = r; }); true");
+  const w = await waitFor("window.__w5c", 60000);
+  await release(); // jawapan lama (dibaca sebelum tulisan) kini tiba
+  await sleep(4000);
+  const stale = await c.ev("window.__KARIS_TEST__.rcGet('class.list', " + P + ")");
+  await c.ev("window.__KARIS_TEST__.call('class.list', " + P + "); true");
+  const fresh = await waitFor("(function(){ var r = window.__KARIS_TEST__.rcGet('class.list', " + P + "); return r ? r.classes.filter(function(x){ return x.id === " + JSON.stringify(k.id) + "; })[0].name : null; })()", 40000);
+  okk(held.length === 0 && w && w.ok && !stale && fresh === newName, 'jawapan latar lama selepas tulisan diabaikan; bacaan seterusnya data baharu',
+    'tulisan ' + (w && w.ok ? 'ok' : JSON.stringify(w)) + ', cache selepas jawapan lama: ' + (stale ? 'ADA (basi)' : 'tiada') + ', nama: ' + fresh);
+
+  console.log('[t5c] 4'); // --- 4. Cache klien A/B: token bertukar → cache dikosongkan; skrin B tidak memaparkan data A
+  await nav('kelas');
+  const aHtml = await c.ev("document.getElementById('content').textContent");
+  await c.ev('window.__KARIS_TEST__.start(' + JSON.stringify(TOK.teacherB) + '); true');
+  const k0 = await c.ev('window.__KARIS_TEST__.rcKeys().length');
+  await sleep(1500); await idle(c); await nav('kelas');
+  const bHtml = await c.ev("document.getElementById('content').textContent");
+  okk(k0 === 0 && /Kelas B Satu/.test(bHtml) && !/Bestari/.test(bHtml) && /Bestari/.test(aHtml), 'cache klien A/B: kosong apabila token bertukar; Kelas B tanpa data A');
+  const st = await c.ev("JSON.stringify([localStorage.length, Object.keys(sessionStorage)])");
+  const idb = await c.ev("(indexedDB.databases ? indexedDB.databases().then(function(d){ return d.length; }) : Promise.resolve(0))");
+  const cacheNames = await c.ev("(window.caches ? caches.keys().then(function(k){ return k.join(','); }) : Promise.resolve(''))");
+  okk(st === '[0,["karis.t"]]' || /^\[0,/.test(st), 'tiada data guru dalam localStorage/IndexedDB', 'localStorage/sessionStorage ' + st + ', IndexedDB ' + idb + ', cache SW: ' + (cacheNames || '-'));
+  await c.send('Fetch.disable');
+  fs.writeFileSync(path.join(OUT, 't5c.txt'), R.join('\n') + '\n');
+  return R.every(x => x.indexOf('LULUS') === 0);
+}
+
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const srv = serve(); const c = await cdp();
   await c.send('Page.enable'); await c.send('Runtime.enable'); await c.send('Network.enable'); await c.send('DOM.enable'); await c.send('CSS.enable'); await c.send('Network.setBypassServiceWorker', { bypass: true });
+  if (has('perf')) { await perfNav(c); c.close(); srv.close(); return; }
+  if (has('t5c')) { const ok = await t5c(c); c.close(); srv.close(); if (!ok) process.exitCode = 1; return; }
   if (has('print')) { await printTests(c); c.close(); srv.close(); return; }
   if (has('keys')) { const ok = await keyTests(c); c.close(); srv.close(); if (!ok) process.exitCode = 1; return; }
   const results = []; let bad = 0; let role = null;

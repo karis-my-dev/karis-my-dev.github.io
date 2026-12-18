@@ -11,6 +11,8 @@
   var CFG = window.KARIS_CONFIG;
   var URL_API = CFG.API[CFG.ENV];
   var RETRY_DELAYS = [500, 1000, 2000, 4000];
+  // Iterasi 5C (ukuran): DEV sahaja — rekod masa panggilan dalam MEMORI (tiada storan); minta `_perf` pelayan.
+  var PERF = CFG.ENV === 'DEV' ? (window.__KARIS_PERF__ = { calls: [], nav: [] }) : null;
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function uid() {
@@ -54,7 +56,15 @@
   function call(action, payload, opts) {
     opts = opts || {};
     var req = { action: action, token: opts.token || null, payload: payload || {}, opId: opts.write ? uid() : undefined };
-    var attempt = 0, netTries = 0;
+    if (PERF) req.perf = true;
+    var attempt = 0, netTries = 0, t0 = Date.now();
+    function done(res) {
+      if (PERF) {
+        PERF.calls.push({ action: action, t0: t0, ms: Date.now() - t0, tries: attempt + netTries + 1, ok: !!(res && res.ok), server: res && res._perf || null });
+        if (PERF.calls.length > 500) PERF.calls.shift();
+      }
+      return res;
+    }
     function go() {
       return post(req).then(function (res) {
         if (res && res.code === 'LOCK_TIMEOUT' && attempt < RETRY_DELAYS.length) {
@@ -67,7 +77,7 @@
         return res;
       });
     }
-    return go();
+    return go().then(done);
   }
 
   window.KarisApi = Object.freeze({ call: call, uid: uid });
