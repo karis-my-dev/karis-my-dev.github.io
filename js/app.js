@@ -70,6 +70,13 @@
   function rcKey(action, payload) { return action + '|' + JSON.stringify(payload || {}); }
   function rcTok() { if (RC.tok !== S.token) { RC.map = {}; RC.tok = S.token; RC.gen++; } }
   function rcPut(k, res) { RC.map[k] = { res: res, json: JSON.stringify(res), at: Date.now() }; }
+  /** Halaman yang menetapkan keadaan daripada respons pertama (cth. tahap/gred lalai) menghantar muatan berbeza pada lawatan
+   *  seterusnya. Salin entri bercache yang SEDIA ADA ke kunci muatan itu (respons pelayan sama). Jika entri telah dibuang
+   *  oleh tulisan, tiada apa disalin — data basi tidak diperkenalkan. */
+  function rcAlias(action, from, to) {
+    var e = RC.map[rcKey(action, from)], k = rcKey(action, to);
+    if (e && k !== rcKey(action, from) && !RC.map[k]) RC.map[k] = { res: e.res, json: e.json, at: e.at };
+  }
   /** Selepas tulisan: buang semua respons bercache kecuali katalog (data rujukan). Data basi tidak dipaparkan selepas tulisan. */
   function rcDrop() {
     RC.gen++;
@@ -159,14 +166,14 @@
     rcGet: function (a, p) { var e = RC.map[rcKey(a, p)]; return e ? JSON.parse(e.json) : null; },
     gen: function () { return RC.gen; }, pending: function () { return WQ.pending; }, start: function (t) { startSession(t); }
   });
-  // C2 — pramuat skrin biasa selepas log masuk (berturut, di latar). Berhenti jika pengguna menavigasi.
+  // C2 — pramuat skrin biasa selepas log masuk (berturut, di latar; diteruskan walaupun pengguna menavigasi). Berhenti jika token bertukar.
   function preload() {
-    var seq0 = S.pageSeq, list;
+    var tok0 = S.token, list;
     var open = function (route) { return S.nav.some(function (m) { return m.route === route && m.state === 'OPEN'; }); };
     if (S.me.role === 'SUPER_ADMIN') list = [['admin.teachers', saTeacherState], ['admin.payments', { status: saPayStatus }]];
     else list = [open('borang') ? ['form.list', blPayload()] : null, open('kelas') ? ['class.list', { year: yearSel() }] : null].filter(Boolean);
     var next = function (i) {
-      if (i >= list.length || S.pageSeq !== seq0 || !S.token) return;
+      if (i >= list.length || !S.token || S.token !== tok0) return;
       var k = rcKey(list[i][0], list[i][1]);
       if (RC.map[k]) return next(i + 1);
       var g = RC.gen;
@@ -1115,9 +1122,10 @@
 
   var saAudit = { year: 0, action: '', actor: '', page: 1 };
   PAGES['sa-audit'] = function () {
-    call('admin.audit', saAudit).then(function (r) {
+    var ap = Object.assign({}, saAudit);
+    call('admin.audit', ap).then(function (r) {
       if (!r.ok) return errorBox(r);
-      saAudit.year = r.year;
+      saAudit.year = r.year; rcAlias('admin.audit', ap, saAudit);
       var pages = Math.max(1, Math.ceil(r.total / (r.pageSize || 50)));
       var nf = (saAudit.action ? 1 : 0);
       content('<div class="section"><form id="af" role="search">' + UI.filterBar('<input type="search" name="actor" placeholder="ID pelaku atau entiti" value="' + esc(saAudit.actor) + '" aria-label="ID pelaku atau entiti"><button class="btn" type="submit">Tapis</button>',
@@ -1367,9 +1375,10 @@
   // ------------------------------------------------------------ Katalog Senarai Amalan (susun atur seperti modul)
   var CAT = { level: '', stage: '', grade: 0, codes: load('karis.codes') !== '0' };
   PAGES.katalog = function (m) {
-    call('catalog.load', { level: CAT.level || undefined }).then(function (r) {
+    var cp = { level: CAT.level || undefined };
+    call('catalog.load', cp).then(function (r) {
       if (!r.ok) return r.code === 'ENTITLEMENT' ? lockedPage(m, r) : errorBox(r);
-      CAT.level = r.level;
+      CAT.level = r.level; rcAlias('catalog.load', cp, { level: r.level });
       if (!r.stages.some(function (s) { return s.code === CAT.stage; })) { CAT.stage = r.stages[0].code; CAT.grade = 0; }
       content('<div class="section noprint"><div class="toolbar">' +
         '<select id="cat-level" aria-label="Tahap persekolahan"><option value="SR"' + (r.level === 'SR' ? ' selected' : '') + '>Sekolah Rendah</option><option value="SM"' + (r.level === 'SM' ? ' selected' : '') + '>Sekolah Menengah</option></select>' +
@@ -1420,8 +1429,10 @@
   PAGES['rancangan-tahunan'] = function (m) { RT.m = m; rtLoad({}); };
   function rtLoad(o) {
     var y = S.years ? S.years.selected : 0;
-    call('plan.load', { year: y, grade: o.grade || RT.grade || 0, planId: o.planId || '' }).then(function (r) {
+    var pp = { year: y, grade: o.grade || RT.grade || 0, planId: o.planId || '' };
+    call('plan.load', pp).then(function (r) {
       if (!r.ok) return r.code === 'ENTITLEMENT' ? lockedPage(RT.m, r) : errorBox(r);
+      if (!pp.planId) rcAlias('plan.load', pp, { year: y, grade: r.grade, planId: '' });
       RT.d = r; RT.grade = r.grade; RT.dirty = false; RT.sel = {};
       RT.items = r.items.map(function (it) { return { month: it.month, week: it.week, code: it.code, budget: it.budget === '' ? '' : String(it.budget), source: it.source }; });
       RT.codes = r.plan ? r.plan.showCodes : true;
@@ -2435,7 +2446,10 @@
       sources: f.sources, q: f.q, favOnly: !!f.favOnly, approach: f.approach, offset: append ? B.next : 0, limit: 24 };
     call(type === 'WS' ? 'bank.ws.list' : 'bank.act.list', payload).then(function (r) {
       if (!r.ok) return r.code === 'ENTITLEMENT' ? lockedPage(B.m, r) : errorBox(r);
-      if (!append) { B.d = r; B.items = r.items; if (!f.level) f.level = r.level; } else B.items = B.items.concat(r.items);
+      if (!append) {
+        B.d = r; B.items = r.items;
+        if (!f.level) { f.level = r.level; rcAlias(type === 'WS' ? 'bank.ws.list' : 'bank.act.list', payload, Object.assign({}, payload, { level: r.level })); }
+      } else B.items = B.items.concat(r.items);
       B.next = r.nextOffset; B.total = r.total;
       bkRender(type);
     });

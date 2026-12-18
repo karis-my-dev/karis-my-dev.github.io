@@ -28,6 +28,8 @@ const rec = (id, name, pass, detail) => { results.push(!!pass); console.log((pas
   const ev = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result && r.result.result ? r.result.result.value : r; };
   await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
   await send('Page.navigate', { url: URL_ }); await sleep(4000);
+  // 5C: tunggu SW selesai dipasang (21 fail shell; masa bergantung pada rangkaian Pages, 8–12 s diukur 18 Dis 2026), maksimum 30 s
+  for (let i = 0; i < 26; i++) { if (await ev('(async()=>{const r=await navigator.serviceWorker.getRegistration();return !!(r&&r.active)})()')) break; await sleep(1000); }
   await send('Page.reload', {}); await sleep(4000); // muat kedua: SW mengawal halaman
 
   const sw = await ev(`(async()=>{const r=await navigator.serviceWorker.getRegistration();return {active:!!(r&&r.active),scope:r&&r.scope,ctrl:!!navigator.serviceWorker.controller}})()`);

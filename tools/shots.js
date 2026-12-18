@@ -276,6 +276,8 @@ async function t5c(c0) {
   dlg = null; c.on('Page.javascriptDialogOpening', p => { dlg = p; c.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); });
   await c.send('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/' }); await sleep(2500);
   okk(!dlg, 'tiada amaran beforeunload selepas tulisan selesai'); c.off('Page.javascriptDialogOpening');
+  // Seterusnya: dialog (cth. amaran "perubahan belum disimpan" selepas simpanan gagal) diterima supaya navigasi ujian diteruskan.
+  const dialogs = []; c.on('Page.javascriptDialogOpening', p => { dialogs.push(p.type); c.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); });
 
   console.log('[t5c] 2'); // --- 2. Pemulangan simpan optimistik (CONFLICT sebenar: rancangan diubah di "sesi lain")
   await login(c, TOK.teacher); await nav('rancangan-tahunan');
