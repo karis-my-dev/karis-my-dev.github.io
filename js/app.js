@@ -3181,12 +3181,90 @@
   };
 
   // ---------- Bank Lembaran Kerja: butiran + paparan A4 berstruktur
+  // Iterasi 7: pustaka seni garis (SVG lukisan sendiri, garis hitam tanpa isian — mesra cetak hitam-putih dan boleh diwarnakan).
+  // Data lembaran kerja menyimpan ID sahaja (b.art / item.art); SVG dijana di sini — tiada SVG/HTML daripada helaian dirender.
+  var LK_ART = (function () {
+    var face = function (x) { return '<circle cx="50" cy="50" r="44"/>' + x; };
+    var eyes = '<circle cx="35" cy="40" r="4" fill="#000"/><circle cx="65" cy="40" r="4" fill="#000"/>';
+    var drop = function (x, y) { return '<path d="M' + x + ' ' + y + 'q-4 6 0 9q4-3 0-9z"/>'; };
+    var flag = (function () {
+      var d = '<rect x="0" y="0" width="280" height="140"/>', i;
+      for (i = 1; i < 14; i++) d += '<path d="M' + (i < 8 ? 140 : 0) + ' ' + i * 10 + 'H280"/>';
+      d += '<rect x="0" y="0" width="140" height="80"/>';
+      d += '<path d="M65.94 20.34A28 28 0 1 0 65.94 59.66A23 23 0 1 1 65.94 20.34Z"/>'; // anak bulan
+      var pts = [], cx = 97, cy = 40, R = 22, r = 9.5;
+      for (i = 0; i < 28; i++) { var a = -Math.PI / 2 + i * Math.PI / 14, rr = i % 2 ? r : R; pts.push((cx + rr * Math.cos(a)).toFixed(2) + ' ' + (cy + rr * Math.sin(a)).toFixed(2)); }
+      d += '<path d="M' + pts.join('L') + 'Z"/>'; // bintang 14 bucu
+      var t = function (x, y, s) { return '<text x="' + x + '" y="' + y + '" font-size="7" text-anchor="middle" fill="#000" stroke="none" font-family="Arial,sans-serif">' + s + '</text>'; };
+      for (i = 0; i < 14; i++) { d += t(215, i * 10 + 7.5, i % 2 ? 'P' : 'M'); if (i >= 8) d += t(70, i * 10 + 7.5, i % 2 ? 'P' : 'M'); }
+      d += t(8, 10, 'B') + t(132, 76, 'B') + t(23, 43, 'K') + t(97, 43, 'K');
+      return d;
+    })();
+    var petal = function (cx, cy) { var d = '<circle cx="' + cx + '" cy="' + cy + '" r="4"/>'; for (var k = 0; k < 5; k++) { var a = k * 2 * Math.PI / 5 - Math.PI / 2; d += '<circle cx="' + (cx + 8 * Math.cos(a)).toFixed(1) + '" cy="' + (cy + 8 * Math.sin(a)).toFixed(1) + '" r="4.5"/>'; } return d; };
+    return {
+      'jalur-gemilang': { vb: '0 0 280 140', sw: 1.2, d: flag },
+      'basuh-tangan': { d: '<path d="M18 12h36v10H44v8H36v-8H18z"/>' + drop(40, 36) + drop(40, 50) + '<path d="M28 94V72q0-5 5-5t5 5v-8q0-5 5-5t5 5v4q0-5 5-5t5 5v4q0-5 5-5t5 5v14q0 14-12 18z"/>' + drop(72, 40) + drop(80, 56) },
+      'buah': { d: '<path d="M50 34C36 22 16 32 20 58c4 24 22 32 30 26c8 6 26-2 30-26c4-26-16-36-30-24z"/><path d="M50 34q2-12 8-18"/><path d="M54 24q10-8 18-2q-8 8-18 2z"/>' + drop(12, 22) + drop(88, 26) + drop(10, 44) },
+      'tudung-saji': { d: '<ellipse cx="50" cy="82" rx="44" ry="7"/><path d="M14 80Q14 34 50 34Q86 34 86 80"/><circle cx="50" cy="29" r="5"/><path d="M24 58h52M18 70h64M50 34v46M34 38l-10 40M66 38l10 40"/>' },
+      'tong-sampah': { d: '<path d="M20 28h60v8H20z"/><path d="M42 28v-6h16v6"/><path d="M26 36l6 54h36l6-54"/><path d="M40 46v36M50 46v36M60 46v36"/>' },
+      'pinggan': { d: '<circle cx="50" cy="50" r="47"/><circle cx="50" cy="50" r="36" stroke-dasharray="3 4"/>', sw: 1.2 },
+      'mangkuk': { d: '<path d="M14 50h72q-4 30-36 32q-32-2-36-32z"/><path d="M36 86h28"/><path d="M38 42q-6-8 0-14q6-6 0-14M50 42q-6-8 0-14q6-6 0-14M62 42q-6-8 0-14q6-6 0-14"/>' },
+      'buku': { d: '<path d="M50 26q-16-8-38-4v60q22-4 38 4q16-8 38-4V22q-22-4-38 4z"/><path d="M50 26v60"/><path d="M20 36q14-2 24 2M20 48q14-2 24 2M56 38q10-4 24-2M56 50q10-4 24-2"/>' },
+      'pensel': { d: '<path d="M18 82l8-22 46-46 14 14-46 46z"/><path d="M26 60l14 14M64 22l14 14"/><path d="M18 82l6-2-4-4z" fill="#000"/>' },
+      'lintasan': { d: '<rect x="8" y="76" width="12" height="16"/><rect x="28" y="76" width="12" height="16"/><rect x="48" y="76" width="12" height="16"/><rect x="68" y="76" width="12" height="16"/><path d="M84 92V26"/><circle cx="84" cy="18" r="11"/><circle cx="34" cy="22" r="7"/><path d="M34 29v22M34 51l-8 18M34 51l8 18M34 36l-10 8M34 36l14 4"/><circle cx="62" cy="16" r="6"/><path d="M62 22v24M62 46l-6 22M62 46l6 22M62 30l-10 6M62 30l12-4"/>' },
+      'muka-gembira': { d: face(eyes + '<path d="M30 60q20 22 40 0"/>') },
+      'muka-sedih': { d: face(eyes + '<path d="M32 74q18-16 36 0"/>' + drop(68, 50)) },
+      'muka-marah': { d: face(eyes + '<path d="M24 28l18 8M76 28l-18 8M34 70h32"/>') },
+      'muka-takut': { d: face(eyes + '<path d="M26 28q8-6 16-2M74 28q-8-6-16-2"/><ellipse cx="50" cy="68" rx="9" ry="11"/>') },
+      'muka-malu': { d: face('<path d="M29 42q6-5 12 0M59 42q6-5 12 0"/><circle cx="28" cy="58" r="7" stroke-dasharray="2 3"/><circle cx="72" cy="58" r="7" stroke-dasharray="2 3"/><path d="M42 64q8 6 16 0"/>') },
+      'muka-biasa': { d: face(eyes + '<path d="M36 66h28"/>') },
+      'bunga': { vb: '0 0 40 40', d: petal(20, 20) + '<path d="M20 30q-2 6-8 8"/>' }
+    };
+  })();
+  function lkArt(id, cls) {
+    var a = LK_ART[id]; if (!a) return '';
+    return '<svg class="lk-art' + (cls ? ' ' + cls : '') + '" viewBox="' + (a.vb || '0 0 100 100') + '" fill="none" stroke="#000" stroke-width="' + (a.sw || 2.5) +
+      '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + a.d + '</svg>';
+  }
   function wsBlockHtml(b) {
     var lines = function (n) { var o = ''; for (var i = 0; i < (n || 2); i++) o += '<div class="lk-line"></div>'; return o; };
     var img = function (t) { return '<div class="lk-img">' + esc(t) + '</div>'; };
-    var h = (b.title ? '<h4>' + esc(b.title) + '</h4>' : '') + (b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '');
+    var title = b.title ? '<h4>' + esc(b.title) + '</h4>' : '';
+    var sec = function (inner, cls) { return '<section class="lk-block' + (cls ? ' ' + cls : '') + '">' + title + inner + '</section>'; };
+    var tick = '<span class="lk-tick" aria-hidden="true"></span>';
+    // Iterasi 7 — templat baharu
+    if (b.type === 'COLOUR') return sec('<div class="lk-colour">' + lkArt(b.art) + '</div>' + (b.prompt ? '<p class="lk-key">' + esc(b.prompt) + '</p>' : ''), 'lk-b-colour');
+    if (b.type === 'CHECKLIST') {
+      var cols = b.columns || ['Perkara', 'Ya', 'Belum'];
+      return sec((b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '') + '<table class="lk-tbl lk-chk"><thead><tr>' + cols.map(function (c, i) { return '<th' + (i ? ' class="c"' : '') + '>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        (b.items || []).map(function (it) { return '<tr><td><div class="lk-chk-l">' + (it.art ? lkArt(it.art, 'lk-ico') : '') + '<span>' + esc(it.label || '') + '</span></div></td>' + cols.slice(1).map(function () { return '<td class="c">' + tick + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>');
+    }
+    if (b.type === 'MATCH' && b.options && b.items) {
+      return sec((b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '') + '<div class="lk-match"><div class="lk-match-col">' +
+        b.items.map(function (it) { return '<div class="lk-match-l">' + (it.art ? lkArt(it.art, 'lk-ico') : it.image ? img(it.image) : '') + (it.label ? '<span>' + esc(it.label) + '</span>' : '') + '<span class="lk-dot"></span></div>'; }).join('') +
+        '</div><div class="lk-match-col">' + b.options.map(function (o) { return '<div class="lk-match-r"><span class="lk-dot"></span><span class="lk-bubble">' + esc(o) + '</span></div>'; }).join('') + '</div></div>');
+    }
+    if (b.type === 'FILL_BLANK') {
+      return sec((b.options ? '<div class="lk-bank">' + (b.prompt ? '<div class="small">' + esc(b.prompt) + '</div>' : '') + b.options.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</div>' : '') +
+        '<ol class="lk-fill">' + (b.items || []).map(function (it) { return '<li>' + esc(it.label || '') + '</li>'; }).join('') + '</ol>');
+    }
+    if (b.type === 'CARD') {
+      var corner = function (p) { return '<span class="lk-corner ' + p + '">' + lkArt(b.art === 'bingkai-bunga' ? 'bunga' : b.art) + '</span>'; };
+      return sec('<div class="lk-cut"><span class="lk-scis" aria-hidden="true">✂</span><div class="lk-card">' + corner('tl') + corner('tr') + corner('bl') + corner('br') +
+        (b.prompt ? '<div class="lk-card-h">' + esc(b.prompt) + '</div>' : '') + (b.box ? '<div class="lk-card-f">' + esc(b.box) + ' <span class="lk-fillin"></span></div>' : '') +
+        (b.sentence ? '<div class="lk-card-f">' + esc(b.sentence) + '</div>' : '') + (b.lines ? lines(b.lines) : '') +
+        (b.hint ? '<div class="lk-card-f lk-card-from">' + esc(b.hint) + ' <span class="lk-fillin"></span></div>' : '') + '</div></div>', 'lk-b-card');
+    }
+    if (b.type === 'EMOTION_CARD' && b.items && b.items.some(function (it) { return it.art; })) {
+      return sec((b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '') + '<div class="lk-faces">' + b.items.map(function (it) { return '<div class="lk-face">' + lkArt(it.art) + '<div>' + esc(it.label || '') + '</div></div>'; }).join('') + '</div>');
+    }
+    if (b.type === 'DRAW' && (b.art || b.sentence)) {
+      return sec((b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '') + (b.art ? '<div class="lk-drawart">' + lkArt(b.art) + '</div>' : '<div class="lk-box lk-drawbox"></div>') +
+        (b.sentence ? '<p class="lk-sent2">' + esc(b.sentence) + '</p>' : '') + (b.lines && !b.sentence ? lines(b.lines) : ''));
+    }
+    var h = title + (b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '');
     var items = (b.items || []).map(function (it) {
-      return '<div class="lk-item">' + (it.image ? img(it.image) : '') + (it.label ? '<div>' + esc(it.label) + '</div>' : '') + (it.hint ? '<div class="small">' + esc(it.hint) + '</div>' : '') + (it.lines ? lines(it.lines) : '') + '</div>';
+      return '<div class="lk-item">' + (it.art ? lkArt(it.art, 'lk-ico') : it.image ? img(it.image) : '') + (it.label ? '<div>' + esc(it.label) + '</div>' : '') + (it.hint ? '<div class="small">' + esc(it.hint) + '</div>' : '') + (it.lines ? lines(it.lines) : '') + '</div>';
     }).join('');
     var body = '';
     if (b.type === 'TABLE' && b.columns) body = '<table class="lk-tbl"><thead><tr>' + b.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
@@ -3196,12 +3274,13 @@
     if (b.sentence) body += '<p class="lk-sent">' + esc(b.sentence) + '</p>';
     if (b.box) body += '<div class="lk-box">' + esc(b.box) + '</div>';
     if (items) body = '<div class="lk-items">' + items + '</div>' + body;
+    if (b.followup) body += '<p class="small"><i>' + esc(b.followup) + '</i></p>'; // Iterasi 7: soalan susulan sebelum baris jawapan
     if (b.lines && !b.items) body += lines(b.lines);
-    if (b.followup) body += '<p class="small"><i>' + esc(b.followup) + '</i></p>';
-    return '<section class="lk-block">' + h + body + '</section>';
+    return '<section class="lk-block lk-t-' + String(b.type || '').toLowerCase() + '">' + h + body + '</section>'; // Iterasi 7: kelas jenis blok
   }
   function wsSheetHtml(it, school) {
-    return '<div class="lk-sheet">' + (school ? '<div class="lk-school">' + escI(school) + '</div>' : '') + '<div class="lk-head"><b>' + escI(it.title) + '</b><span>' + escI(it.code) + '</span></div>' +
+    var big = it.level === 'SR' && Number(it.grade) <= 2; // Iterasi 7: Tahun 1–2 — fon besar, ruang luas
+    return '<div class="lk-sheet' + (big ? ' lk-big' : '') + '">' + (school ? '<div class="lk-school">' + escI(school) + '</div>' : '') + '<div class="lk-head"><b>' + escI(it.title) + '</b><span>' + escI(it.code) + '</span></div>' +
       '<div class="lk-name">Nama: ______________________ &nbsp; Kelas: __________ &nbsp; Tarikh: __________</div>' +
       (it.studentInstructions ? '<p class="lk-ins"><b>Arahan:</b> ' + escI(it.studentInstructions) + '</p>' : '') +
       (it.contentBlocks || []).map(wsBlockHtml).join('') +

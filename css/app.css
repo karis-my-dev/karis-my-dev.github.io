@@ -823,3 +823,49 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .pkg-price { font-size: 1.3rem; font-weight: 700; color: var(--purple-deep); }
 /* 6C: penunjuk "Mengemas kini…/Menyimpan…" di bawah bar atas — tidak menindih menu akaun (6B-b) */
 #sync { top: 72px; pointer-events: none; }
+/* Iterasi 7 — templat lembaran kerja (contoh): seni garis SVG, senarai semak, padankan, isi tempat kosong, kad, mewarna; Tahun 1–2 fon besar */
+.lk-art { display: block; width: 100%; height: auto; }
+.lk-ico { width: 34px; height: 34px; flex: 0 0 auto; }
+.lk-colour { max-width: 150mm; margin: 4px auto; }
+.lk-key { text-align: center; font-weight: 700; letter-spacing: .04em; white-space: pre-wrap; }
+.lk-tick { display: inline-block; width: 22px; height: 22px; border: 1.5px solid #000; border-radius: 50%; vertical-align: middle; }
+.lk-chk td, .lk-chk th { vertical-align: middle; }
+.lk-chk .c { text-align: center; width: 18%; }
+.lk-chk-l { display: flex; align-items: center; gap: 8px; }
+.lk-match { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28mm; }
+.lk-match-col { display: grid; gap: 8px; align-content: space-around; }
+.lk-match-l, .lk-match-r { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.lk-match-l span:not(.lk-dot) { flex: 1; }
+.lk-dot { width: 9px; height: 9px; border-radius: 50%; background: #000; flex: 0 0 auto; }
+.lk-bubble { border: 1.5px solid #000; border-radius: 14px; padding: 4px 10px; }
+.lk-bank { border: 1.5px dashed #000; border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.lk-bank .small { flex-basis: 100%; color: #333; }
+.lk-bank span:not(.small) { font-weight: 700; }
+.lk-fill { margin: 0; padding-left: 20px; display: grid; gap: 10px; line-height: 1.8; }
+.lk-cut { position: relative; border: 1.5px dashed #000; border-radius: 4px; padding: 6mm; max-width: 130mm; margin: 0 auto; }
+.lk-scis { position: absolute; top: -12px; left: 10px; background: #fff; padding: 0 4px; font-size: 14pt; }
+.lk-card { position: relative; border: 2px solid #000; border-radius: 10px; padding: 12mm 14mm; min-height: 70mm; display: grid; gap: 8px; align-content: start; }
+.lk-corner { position: absolute; width: 14mm; height: 14mm; }
+.lk-corner.tl { top: 2mm; left: 2mm; } .lk-corner.tr { top: 2mm; right: 2mm; } .lk-corner.bl { bottom: 2mm; left: 2mm; } .lk-corner.br { bottom: 2mm; right: 2mm; }
+.lk-card-h { text-align: center; font-size: 1.6em; font-weight: 700; }
+.lk-card-f { display: flex; gap: 6px; align-items: flex-end; }
+.lk-fillin { flex: 1; border-bottom: 1px solid #777; min-height: 1.2em; }
+.lk-card-from { margin-top: 6px; }
+.lk-faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(28mm, 1fr)); gap: 8px; text-align: center; }
+.lk-face .lk-art { width: 26mm; margin: 0 auto 2px; }
+.lk-drawart { max-width: 90mm; margin: 4px auto; }
+.lk-drawbox { min-height: 80mm; }
+.lk-sent2 { margin: 8px 0 0; }
+.lk-sheet.lk-big { font-size: 14pt; line-height: 1.5; }
+.lk-sheet.lk-big .lk-head { font-size: 16pt; }
+.lk-sheet.lk-big .lk-block h4 { font-size: 14pt; }
+.lk-sheet.lk-big .lk-line { height: 34px; }
+.lk-sheet.lk-big .lk-ico { width: 46px; height: 46px; }
+.lk-sheet.lk-big .lk-tick { width: 30px; height: 30px; }
+.lk-sheet.lk-big .lk-tbl { font-size: 13pt; }
+.lk-sheet.lk-big .lk-name { font-size: 12pt; }
+.lk-t-action_plan .lk-items { grid-template-columns: 1fr; }
+.lk-t-table .lk-tbl td { height: 34px; }
+.lk-sheet.lk-big .lk-match-l, .lk-sheet.lk-big .lk-match-r { min-height: 92px; }
+.lk-sheet.lk-big .lk-match .lk-ico { width: 78px; height: 78px; }
+.lk-sheet.lk-big .lk-match { gap: 10px 24mm; }
