@@ -245,7 +245,21 @@
   // ------------------------------------------------------------ Skrin awam
   function authShell(inner, wide) {
     app.innerHTML = '<main class="auth-wrap"><div class="auth-card' + (wide ? ' wide' : '') + '">' +
-      '<div class="auth-head">' + LOCKUP + '</div>' + inner + '</div></main>';
+      '<div class="auth-head">' + LOCKUP + '</div>' + inner + '</div>' +
+      '<footer class="auth-foot small"><button type="button" class="linkbtn" id="about-link">Tentang KARIS · Sumber data</button></footer></main>';
+    $('#about-link').onclick = showAbout;
+  }
+  // Tentang KARIS / Sumber data: boleh dicapai tanpa log masuk. Atribusi CC BY senarai sekolah (syarat lesen data.gov.my) dipindah dari borang pendaftaran.
+  var PKG_WAIT = 'Akaun anda sedang menunggu pengaktifan pakej oleh pentadbir KARIS.';
+  function showAbout() {
+    openModal('<h2>Tentang KARIS</h2><p>KARIS — Sistem Automasi dan Pemantauan Pembentukan Karakter: membantu guru merancang dan merekod pelaksanaan Program Pembentukan Karakter.</p>' +
+      '<p><b>KARIS bukan produk rasmi KPM.</b></p><h3 class="h-sub">Sumber data</h3><div id="about-att"><div class="spinner" aria-label="Memuatkan"></div></div>' +
+      '<div class="actions mt12"><button class="btn" type="button" id="about-close">Tutup</button></div>');
+    $('#about-close').onclick = closeModal;
+    call('public.registerForm').then(function (f) {
+      var el = $('#about-att'); if (!el) return;
+      el.innerHTML = f && f.ok && f.schoolAttribution ? '<p class="small att">' + esc(f.schoolAttribution) + '</p>' : '<p class="small muted">Maklumat sumber tidak dapat dimuatkan. Cuba sebentar lagi.</p>';
+    });
   }
 
   function renderLogin(msg, kind) {
@@ -294,7 +308,6 @@
       if (!f.ok) return renderLogin(f.message, 'err');
       regForm = f;
       authShell('<h1 class="h-reg">Daftar akaun guru</h1>' +
-        '<p class="muted small">Akaun aktif serta-merta. ' + (f.pilot ? 'Fasa perintis — akses pakej diberikan oleh pentadbir.' : 'Fungsi berbayar dibuka selepas pembayaran disahkan.') + '</p>' +
         '<form id="reg" novalidate><div class="form-alert hidden" role="alert"></div>' +
         '<div class="grid2">' +
         field({ name: 'username', label: 'Nama pengguna', autocomplete: 'username', hint: '4–30 aksara: huruf, nombor, titik, garis bawah', required: true }) +
@@ -304,13 +317,13 @@
         '<div class="grid2">' +
         field({ name: 'state', label: 'Negeri', type: 'select', placeholder: 'Pilih negeri', options: f.states.map(function (s) { return { value: s.code, label: s.name }; }), required: true }) +
         field({ name: 'schoolLevel', label: 'Tahap persekolahan', type: 'select', placeholder: 'Pilih', options: [{ value: 'SR', label: 'Sekolah Rendah (SR)' }, { value: 'SM', label: 'Sekolah Menengah (SM)' }], required: true }) +
-        '</div>' + schoolPickerHtml(null, f.schoolAttribution) + '<div class="grid2">' +
+        '</div>' + schoolPickerHtml(null, '') + '<div class="grid2">' +
         field({ name: 'password', label: 'Kata laluan', type: 'password', autocomplete: 'new-password', hint: 'Minimum 10 aksara', required: true }) +
         field({ name: 'password2', label: 'Sahkan kata laluan', type: 'password', autocomplete: 'new-password', required: true }) +
         '</div>' +
         '<div class="field"><h2 class="h-sub">Notis privasi</h2>' + (f.privacyLabel ? '<p class="small"><span class="badge warn">' + esc(f.privacyLabel) + '</span></p>' : '') +
         '<div class="notice pre privacy-box" id="privacy-text" tabindex="0" role="region" aria-label="Notis privasi">' + esc(f.privacyText) + '</div></div>' +
-        '<div class="field check"><input type="checkbox" id="f-privacyAccepted" name="privacyAccepted"><label for="f-privacyAccepted">Saya telah membaca dan bersetuju dengan notis privasi (versi ' + esc(f.privacyVersion) + ').</label></div>' +
+        '<div class="field check"><input type="checkbox" id="f-privacyAccepted" name="privacyAccepted"><label for="f-privacyAccepted">Saya telah membaca dan bersetuju dengan notis privasi KARIS.</label></div>' +
         '<div class="error" id="f-privacyAccepted-err"></div>' +
         '<button class="btn primary block" type="submit">Daftar</button></form>' +
         '<div class="auth-links"><button class="linkbtn" id="back">Sudah ada akaun? Log masuk</button></div>', true);
@@ -328,7 +341,7 @@
         schoolPayload(d);
         return call('auth.register', d).then(function (res) {
           if (!res.ok) return showErrors(form, res);
-          renderLogin(res.pending ? 'Pendaftaran berjaya. Akaun anda menunggu kelulusan Super Admin.' : 'Pendaftaran berjaya. Sila log masuk.', 'ok');
+          renderLogin(res.pending ? 'Pendaftaran berjaya. Akaun anda menunggu kelulusan Super Admin.' : 'Pendaftaran berjaya. Sila log masuk.' + (f.pilot ? ' ' + PKG_WAIT : ''), 'ok');
         });
       });
     });
@@ -611,7 +624,7 @@
     var rz = null;
     window.addEventListener('resize', function () { hideFly(); clearTimeout(rz); rz = setTimeout(function () { if (railOn() !== S.lastRail) renderNav(); }, 150); });
   }
-  function navRoute(m) { return m.key === 'SA_SETTINGS' ? (S.route === 'sa-sekolah' ? 'sa-sekolah' : 'sa-tetapan') : m.route; }
+  function navRoute(m) { return m.key === 'SA_SETTINGS' ? (S.route === 'sa-sekolah' || S.route === 'sa-takwim' ? S.route : 'sa-tetapan') : m.route; }
   function navItem(m) {
     var locked = m.state === 'LOCKED', soon = !locked && isSoon(m);
     var tip = m.label + (locked ? ' — dikunci (pakej ' + m.lockLabel + ')' : soon ? ' — akan datang' : '');
@@ -709,7 +722,7 @@
     pg.fn(pg.m);
   }
   function pageOf(route) {
-    var m = S.nav.concat([HELP_ITEM]).filter(function (x) { return x.route === route || (x.key === 'SA_SETTINGS' && (route === 'sa-tetapan' || route === 'sa-sekolah')); })[0];
+    var m = S.nav.concat([HELP_ITEM]).filter(function (x) { return x.route === route || (x.key === 'SA_SETTINGS' && (route === 'sa-tetapan' || route === 'sa-sekolah' || route === 'sa-takwim')); })[0];
     var key = route.indexOf('modul/') === 0 ? 'modul' : (route.indexOf('sa-akan-datang/') === 0 || route === 'bantuan' ? 'sa-soon' : route);
     return { m: m, fn: PAGES[key] || pageMissing };
   }
@@ -732,9 +745,10 @@
       content('<section class="hero"><h1>Selamat datang, ' + esc(p.fullName) + '</h1><p>' + esc(p.schoolName) + (p.state ? ' · ' + esc(p.state) : '') +
         ' · Tahun ' + esc(S.years ? S.years.selected : '') + (yr && yr.readOnly ? ' (baca sahaja)' : '') + '</p></section>' +
         noticeCards(d.notices) +
+        (d.pilot && sub.status !== 'ACTIVE' ? '<div class="alert info pkg-wait" role="status">' + esc(PKG_WAIT) + '</div>' : '') +
         '<div class="cards">' +
         '<div class="card"><h3>' + icon('menu-pakej-langganan') + 'Langganan</h3><p><span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span> ' + esc(sub.packageName || '') + '</p>' +
-        (sub.endDate ? '<p class="small muted">Tamat: ' + fmtDate(sub.endDate) + '</p>' : '<p class="small muted">Fungsi berbayar dikunci sehingga pembayaran disahkan.</p>') +
+        (sub.endDate ? '<p class="small muted">Tamat: ' + fmtDate(sub.endDate) + '</p>' : '<p class="small muted">' + (d.pilot ? 'Menunggu pengaktifan pakej oleh pentadbir.' : 'Fungsi berbayar dikunci sehingga pembayaran disahkan.') + '</p>') +
         '<button class="btn sm" data-go="pakej">Lihat pakej</button></div>' +
         '<div class="card"><h3>' + icon('menu-profil-guru') + 'Profil</h3><p class="small">Tahap: <b>' + (p.schoolLevel === 'SM' ? 'Sekolah Menengah' : 'Sekolah Rendah') + '</b></p>' +
         '<button class="btn sm" data-go="profil">Kemas kini profil</button></div>' +
@@ -797,6 +811,8 @@
         field({ name: 'fullName', label: 'Nama penuh', value: p.fullName, required: true }) +
         field({ name: 'schoolLevel', label: 'Tahap persekolahan (KP16)', type: 'select', value: p.schoolLevel, options: [{ value: 'SR', label: 'Sekolah Rendah (SR)' }, { value: 'SM', label: 'Sekolah Menengah (SM)' }], hint: 'Pertukaran hanya mempengaruhi rekod baharu' }) +
         field({ name: 'state', label: 'Negeri', type: 'select', value: p.state, options: stOpts }) +
+        field({ name: 'calendarGroup', label: 'Kumpulan takwim persekolahan', type: 'select', value: p.calendarGroup, placeholder: 'Pilih', options: [{ value: 'A', label: 'Kumpulan A (Kedah, Kelantan, Terengganu — Ahad–Khamis)' }, { value: 'B', label: 'Kumpulan B (negeri lain — Isnin–Jumaat)' }],
+          hint: (p.calendarGroupConfirmed ? 'Disahkan. ' : 'Belum disahkan. ') + 'Menentukan tarikh minggu dalam Rancangan Tahunan; rancangan sedia ada tidak diubah.' }) +
         '</div>' + schoolPickerHtml(p.school, f.schoolAttribution) + '<button class="btn primary" type="submit">Simpan</button></form></div>' +
         '<div class="section"><h2>E-mel</h2><p>E-mel semasa: <b>' + esc(p.email) + '</b>' + (p.pendingEmail ? '<br><span class="small muted">Menunggu pengesahan: ' + esc(p.pendingEmail) + '</span>' : '') + '</p>' +
         '<form id="emailreq" novalidate><div class="form-alert hidden" role="alert"></div><div class="grid2">' +
@@ -812,7 +828,7 @@
       var version = p.version;
       bindGo();
       bindYearSetting();
-      var stSel = $('#f-state'); // Kumpulan A/B tidak dipaparkan (KP13 → FASA KEMUDIAN); nilai sedia ada dikekalkan pelayan
+      var stSel = $('#f-state'); // 6B-a: Kumpulan A/B dipaparkan semula (PD-6B-5); pilihan dalam Profil = disahkan
       bindSchoolPicker({ action: 'school.search', states: f.states, getState: function () { return stSel.value; }, getLevel: function () { return $('#f-schoolLevel').value; },
         onPick: function (sc) { if (sc.state && stSel.value !== sc.state) stSel.value = sc.state; } });
       onSubmit($('#prof'), function (d, form) {
@@ -1191,7 +1207,7 @@
     $('#pagetitle').textContent = 'Notis Privasi';
     call('public.privacy').then(function (r) {
       if (!r.ok) return errorBox(r);
-      content('<div class="section"><h2>Notis privasi KARIS</h2><p class="small muted">Versi ' + esc(r.version) + (r.effectiveDate ? ' · berkuat kuasa ' + fmtDate(r.effectiveDate) : '') + '</p>' +
+      content('<div class="section"><h2>Notis privasi KARIS</h2><p class="small muted">Versi ' + esc(r.version) + '</p>' +
         (r.label ? '<p><span class="badge warn">' + esc(r.label) + '</span></p>' : '') +
         '<div class="notice pre nomax">' + esc(r.text) + '</div><div class="actions mt12"><button class="btn sm" data-go="profil">Kembali ke Profil</button></div></div>');
       bindGo();
@@ -1320,12 +1336,12 @@
       '<input type="hidden" name="schoolId" id="f-schoolId" value="' + esc(cur ? cur.id : '') + '">' +
       '<input type="hidden" name="schoolUnlisted" id="f-schoolUnlisted" value="">' +
       '<div id="sp-chosen" class="sp-chosen' + (cur ? '' : ' hidden') + '"><span id="sp-chosen-t">' + chosen + '</span> <button type="button" class="linkbtn" id="sp-change">Tukar</button></div>' +
-      '<div id="sp-search"' + (cur ? ' class="hidden"' : '') + '><input type="text" id="sp-q" autocomplete="off" placeholder="Cari nama atau kod sekolah (minimum 3 aksara)" aria-describedby="sp-att" aria-controls="sp-res">' +
+      '<div id="sp-search"' + (cur ? ' class="hidden"' : '') + '><input type="text" id="sp-q" autocomplete="off" placeholder="Cari nama atau kod sekolah (minimum 3 aksara)"' + (attribution ? ' aria-describedby="sp-att"' : '') + ' aria-controls="sp-res">' +
       '<div id="sp-res" class="sp-res" role="list"></div></div>' +
       '<div class="error" id="f-schoolId-err"></div>' +
       '<div id="sp-unl" class="hidden">' + field({ name: 'schoolNameInput', label: 'Nama sekolah (tidak tersenarai)', extra: ' maxlength="200"' }) +
       '<p class="small muted">Cadangan disimpan berstatus <b>Belum disahkan</b> dan disemak oleh Super Admin. Anda boleh terus menggunakan KARIS. Pastikan negeri dipilih.</p></div>' +
-      '<p class="small muted att" id="sp-att">' + esc(attribution || '') + '</p></div>';
+      (attribution ? '<p class="small muted att" id="sp-att">' + esc(attribution) + '</p>' : '') + '</div>';
   }
   function schoolLabel(s) {
     return '<b>' + esc(s.name) + '</b>' + (s.code ? ' <span class="small muted">(' + esc(s.code) + ')</span>' : '') +
@@ -1439,8 +1455,74 @@
       RT.P = {}; r.catalog.practices.forEach(function (p) { RT.P[p.code] = p; });
       RT.E = {}; r.catalog.elements.forEach(function (e) { RT.E[e.code] = e.name; });
       RT.V = {}; r.catalog.values.forEach(function (v) { RT.V[v.id] = v.name; });
+      // 6B-a (E5): tiada rancangan bagi gred → sahkan Kumpulan A/B (sekali), kemudian rancangan lalai dicipta sekali oleh pelayan.
+      if (!r.plan && !r.readOnly && r.takwim && !o.noAuto) return rtAutoDefault(r);
       rtRender();
     });
+  }
+  function rtAutoDefault(r) {
+    var make = function () {
+      content('<div class="section"><p class="muted">Mencipta rancangan lalai ' + esc(r.gradeLabel) + ' ' + r.year + '…</p></div>');
+      return call('plan.ensureDefault', { year: r.year, grade: r.grade }, { write: true }).then(function (x) {
+        if (!x.ok) { toast(x.message || 'Rancangan lalai tidak dapat dicipta.'); return rtLoad({ grade: r.grade, noAuto: true }); }
+        if (x.created) toast('Rancangan lalai ' + r.gradeLabel + ' ' + r.year + ' dicipta mengikut susunan modul. Semak dan ubah suai sebelum dimuktamadkan.');
+        rtLoad({ grade: r.grade, noAuto: true });
+      });
+    };
+    if (r.takwim.groupConfirmed) return make();
+    rtGroupDialog(r.takwim.group, true).then(function (ok) { if (ok) make(); else rtLoad({ grade: r.grade, noAuto: true }); });
+  }
+  /** Dialog pengesahan Kumpulan A/B (PD-6B-5). Pulang Promise<boolean>. Tidak mengubah rancangan sedia ada (D5). */
+  function rtGroupDialog(cur, first) {
+    return new Promise(function (resolve) {
+      var opt = function (g, label, hint) {
+        return '<label class="radio-card"><input type="radio" name="grp" value="' + g + '"' + (cur === g ? ' checked' : '') + '> <b>' + label + '</b><br><span class="small muted">' + hint + '</span></label>';
+      };
+      openModal('<h2>Sahkan kumpulan takwim sekolah anda</h2>' +
+        '<p>' + (first ? 'Sebelum rancangan lalai dicipta, sahkan kumpulan takwim persekolahan sekolah anda. ' : '') + 'Kumpulan menentukan tarikh minggu persekolahan dalam Rancangan Tahunan dan cadangan tarikh borang. Cadangan berdasarkan negeri sekolah: <b>Kumpulan ' + esc(cur) + '</b>.</p>' +
+        '<form id="grpf"><div class="form-alert hidden" role="alert"></div>' + opt('A', 'Kumpulan A', 'Kedah, Kelantan, Terengganu — minggu sekolah Ahad hingga Khamis') +
+        opt('B', 'Kumpulan B', 'Negeri lain — minggu sekolah Isnin hingga Jumaat') +
+        '<p class="small muted">Boleh ditukar kemudian dalam Profil Guru. Rancangan sedia ada tidak diubah secara automatik.</p>' +
+        '<div class="modal-actions"><button type="button" class="btn" id="grpc">' + (first ? 'Kemudian' : 'Batal') + '</button><button type="submit" class="btn primary">Sahkan</button></div></form>');
+      $('#grpc').onclick = function () { closeModal(); resolve(false); };
+      $('#grpf').onsubmit = function (e) {
+        e.preventDefault();
+        var sel = $('input[name=grp]:checked', e.target); if (!sel) return;
+        var btn = $('button[type=submit]', e.target); busy(btn, true);
+        call('profile.calendarGroup', { group: sel.value }, { write: true }).then(function (x) {
+          busy(btn, false);
+          if (!x.ok) return showErrors(e.target, x);
+          closeModal(); toast('Kumpulan ' + x.group + ' disahkan.' + (x.warning ? ' ' + x.warning : '')); resolve(true);
+        });
+      };
+    });
+  }
+  function rtTakwimHtml() {
+    var tk = RT.d.takwim, p = RT.d.plan; if (!tk) return '';
+    var head = tk.confirmed ? 'Takwim ' + RT.d.year + ' disahkan (versi ' + tk.versionNo + ') · <b>Kumpulan ' + esc(tk.group) + '</b>' + (tk.groupConfirmed ? '.' : ' (belum disahkan).')
+      : '<b>Takwim ' + RT.d.year + ' belum disahkan.</b> Susunan asas: Januari M1 hingga November M2; November M3–M4 minggu simpanan; Disember kosong. Tarikh minggu dipaparkan selepas takwim disahkan.';
+    var res = tk.reserve && tk.reserve.length ? ' Minggu simpanan (tidak dicetak): ' + tk.reserve.map(function (x) { return esc(RT.d.months[x.month - 1]) + ' M' + x.week + ' (' + esc(ddmm(x.from)) + '–' + esc(ddmm(x.to)) + ')'; }).join(', ') + '.' : '';
+    var can = !RT.d.readOnly && p && RT.d.isLatest;
+    return '<div class="section noprint rt-takwim' + (tk.confirmed ? '' : ' warnbox') + '"><p class="small">' + head + res + '</p><div class="toolbar">' +
+      (!RT.d.readOnly ? '<button class="btn sm" type="button" id="rt-grp">' + (tk.groupConfirmed ? 'Tukar kumpulan' : 'Sahkan kumpulan') + '</button>' : '') +
+      (can && tk.reflow ? '<button class="btn sm" type="button" id="rt-reflow">Susun semula ikut takwim</button>' : '') +
+      (can ? '<button class="btn sm" type="button" id="rt-reset">Set semula ke susunan modul</button>' : '') + '</div></div>';
+  }
+  function ddmm(iso) { var x = String(iso || '').split('-'); return x.length === 3 ? x[2] + '.' + x[1] : ''; }
+  function rtResetModal(mode) {
+    var d = RT.d, p = d.plan, reflow = mode === 'REFLOW';
+    openModal('<h2>' + (reflow ? 'Susun semula ikut takwim' : 'Set semula ke susunan modul') + '</h2>' +
+      '<p>Satu <b>versi baharu (Draf)</b> rancangan ' + esc(d.gradeLabel) + ' ' + d.year + ' akan dicipta dengan 42 amalan mengikut susunan modul' + (reflow || d.takwim.confirmed ? ' pada minggu persekolahan takwim ' + d.year : ' (susunan asas)') + '. ' +
+      'Versi ' + p.versionNo + ' kekal sebagai <b>Diganti</b> dan boleh dibuka semula. Anggaran RM dan susunan sendiri tidak dibawa ke versi baharu.</p>' +
+      '<div class="modal-actions"><button class="btn" id="mclose">Batal</button><button class="btn primary" id="mok">Cipta versi baharu</button></div>');
+    $('#mclose').onclick = closeModal;
+    $('#mok').onclick = function () {
+      var b = $('#mok'); busy(b, true);
+      call('plan.resetDefault', { year: d.year, planId: p.id, baseVersion: p.version, mode: mode }, { write: true }).then(function (r) {
+        closeModal(); if (!r.ok) return toast(r.message || 'Ralat.');
+        toast('Versi ' + r.versionNo + ' (Draf) dicipta.'); RT.dirty = false; rtLoad({ grade: d.grade, noAuto: true });
+      });
+    };
   }
   function rtCoverage() {
     var placed = {}, by = { E1: 0, E2: 0, E3: 0, E4: 0 }, n = 0, missing = [];
@@ -1449,7 +1531,7 @@
     return { placed: placed, by: by, n: n, total: RT.d.catalog.practices.length, missing: missing };
   }
   var PST = UI.STATUS.plan;
-  var PSRC = { OWN: 'Sendiri', COPY_PREVIOUS_YEAR: 'Salinan', IMPORT_FILE: 'Import' };
+  var PSRC = { OWN: 'Sendiri', COPY_PREVIOUS_YEAR: 'Salinan', IMPORT_FILE: 'Import', DEFAULT_MODULE: 'Lalai (susunan modul)' };
   function rtEditable() { return !!(RT.d && RT.d.editable); }
   function rtRender() {
     var d = RT.d, p = d.plan, ed = rtEditable();
@@ -1474,6 +1556,7 @@
       (p && d.canExport ? '<button class="btn sm" id="rt-csv">Eksport CSV</button><button class="btn sm" id="rt-print">Cetak / PDF</button>' : '') +
       '<label class="toggle"><input type="checkbox" id="rt-codes"' + (RT.codes ? ' checked' : '') + '> Papar kod amalan</label>' +
       '</div></div>' +
+      rtTakwimHtml() +
       '<div class="section rt-cov noprint" id="rt-cov"></div>' +
       (p ? '<div class="rt-body"><div class="section rt-left" id="rt-left"></div><div class="section rt-right"><div class="rt-hint small muted" id="rt-hint"></div><p class="scroll-hint" aria-hidden="true">Leret ke kiri/kanan untuk melihat seluruh jadual.</p><div class="tablewrap scroll-frame" tabindex="0" role="region" aria-label="Grid Rancangan Tahunan"><table class="rt-grid" id="rt-grid"></table></div></div></div>'
         : '<div class="section empty">' + icon('menu-rpt') + '<h2>Tiada rancangan ' + esc(d.gradeLabel) + ' ' + d.year + '</h2><p class="muted">Rancangan ditetapkan secara manual mengikut templat penataran (Simulasi Peranan GBK, slaid 12): 12 bulan × Minggu 1–4.</p></div>'));
@@ -1546,7 +1629,7 @@
       var cell = [];
       RT.items.forEach(function (it, i) { if (it.month === m && it.week === w) cell.push(i); });
       html += '<tr class="' + (w === RT.d.weeksPerMonth ? 'mend' : '') + '">' + (w === 1 ? '<th rowspan="' + RT.d.weeksPerMonth + '" class="rt-month">' + esc(months[m - 1]) + '</th>' : '') +
-        '<td class="rt-wk">' + w + '</td><td class="rt-cell">' + cell.map(function (i) {
+        '<td class="rt-wk">' + w + rtWkInfo(m, w) + '</td><td class="rt-cell">' + cell.map(function (i) {
           var it = RT.items[i], p = RT.P[it.code] || {};
           return '<div class="chip ' + esc((p.element || '').toLowerCase()) + '"><div class="chip-t">' + (RT.codes ? '<span class="pcode">(' + esc(it.code) + ')</span> ' : '') + esc(p.text || it.code) + '</div>' +
             '<div class="chip-sub small">' + esc(RT.E[p.element] || '') + ' · ' + esc(RT.V[p.value] || '') + '</div>' +
@@ -1582,6 +1665,13 @@
     });
     rtHint();
   }
+  /** Julat tarikh minggu / Cuti / simpanan bagi sel (skrin sahaja; cetakan rasmi tidak berubah — KP17). */
+  function rtWkInfo(m, w) {
+    var tk = RT.d.takwim; if (!tk || !tk.confirmed) return '';
+    var k = m + '-' + w, c = tk.cells[k];
+    if (tk.holiday.indexOf(k) >= 0) return '<div class="rt-dates"><span class="badge">Cuti</span></div>';
+    return c ? '<div class="rt-dates small muted">' + (c.from ? esc(ddmm(c.from)) + '–' + esc(ddmm(c.to)) : '') + (c.reserve ? '<br><span class="badge" title="Minggu simpanan">+ ' + esc(ddmm(c.reserve.from)) + '</span>' : '') + '</div>' : '';
+  }
   function rtConfirmLeave() { return RT.dirty ? UI.confirm({ title: 'Perubahan belum disimpan', body: 'Perubahan belum disimpan akan hilang.', ok: 'Teruskan' }) : Promise.resolve(true); }
   function rtBind() {
     var d = RT.d, p = d.plan;
@@ -1595,6 +1685,9 @@
         busy(nv, false); if (!r.ok) return toast(r.message || 'Ralat.'); toast('Versi ' + r.versionNo + ' (Draf) dicipta.'); rtLoad({ grade: d.grade });
       });
     };
+    var gb = $('#rt-grp'); if (gb) gb.onclick = function () { rtConfirmLeave().then(function (ok) { if (!ok) return; rtGroupDialog(d.takwim.group, false).then(function (x) { if (x) { RT.dirty = false; rtLoad({ grade: d.grade, noAuto: true }); } }); }); };
+    var rs = $('#rt-reset'); if (rs) rs.onclick = function () { rtConfirmLeave().then(function (ok) { if (ok) rtResetModal('RESET'); }); };
+    var rf = $('#rt-reflow'); if (rf) rf.onclick = function () { rtConfirmLeave().then(function (ok) { if (ok) rtResetModal('REFLOW'); }); };
     var cr = $('#rt-create'); if (cr) cr.onclick = function () {
       busy(cr, true); call('plan.create', { year: d.year, grade: d.grade }, { write: true }).then(function (r) {
         busy(cr, false); if (!r.ok) return toast(r.message || 'Ralat.'); rtLoad({ grade: d.grade });
@@ -2045,7 +2138,13 @@
     });
   };
   function bfEditable() { var r = BF.d; return r.isNew ? true : !!r.editable; }
-  function bfCandidates() { var c = cellOf(BF.v.date); return c ? BF.d.planItems.filter(function (it) { return it.month === c.month && it.week === c.week; }).sort(function (a, b) { return a.sort - b.sort; }) : []; }
+  /** Sel bagi tarikh: peta minggu takwim disahkan (PD-6B-11) jika ada, jika tidak peraturan hari bulan. */
+  function bfCellOf(iso) {
+    var wc = BF.d && BF.d.takwim && BF.d.takwim.weekCells;
+    if (wc && wc.length) { for (var i = 0; i < wc.length; i++) if (iso >= wc[i].from && iso <= wc[i].to) return { month: wc[i].month, week: wc[i].week }; }
+    return cellOf(iso);
+  }
+  function bfCandidates() { var c = bfCellOf(BF.v.date); return c ? BF.d.planItems.filter(function (it) { return it.month === c.month && it.week === c.week; }).sort(function (a, b) { return a.sort - b.sort; }) : []; }
   function bfRender() {
     var r = BF.d, v = BF.v, ed = bfEditable(), f = r.form, h = r.header;
     // Pautan bank mengikut amalan: tukar amalan → pautan aktiviti/lembaran kerja lama dibuang (Catatan Aktiviti kekal).
@@ -2073,7 +2172,7 @@
       (r.note ? '<div class="alert info">' + esc(r.note) + '</div>' : '') +
       (f && f.status === 'NOT_IMPLEMENTED' ? '<div class="alert warn"><b>Tidak dilaksanakan.</b> Sebab (tidak dicetak): ' + esc(f.reason) + '</div>' : '') +
       '</div>';
-    var cand = bfCandidates(), c = cellOf(v.date), sel = BF.P[v.practice], plan = r.plan;
+    var cand = bfCandidates(), c = bfCellOf(v.date), sel = BF.P[v.practice], plan = r.plan;
     var amalan = '<div class="section bf-side"><h3>Amalan</h3>' +
       '<p class="small">' + (plan ? 'Rancangan Tahunan ' + esc(r.cls.gradeLabel) + ': <span class="badge ' + (plan.status === 'FINAL' ? 'ok' : 'warn') + '">' + (PST[plan.status] || [plan.status])[0] + ' v' + plan.versionNo + '</span>' : '<span class="badge warn">Tiada Rancangan Tahunan ' + esc(r.cls.gradeLabel) + '</span>') + '</p>' +
       (c ? '<p class="small muted">Tarikh dipetakan ke <b>' + MONTHS_MS[c.month - 1] + ' Minggu ' + c.week + '</b> (hari 1–7 → 1, 8–14 → 2, 15–21 → 3, 22–akhir → 4)</p>' : '') +
@@ -2255,8 +2354,103 @@
   // ------------------------------------------------------------ Super Admin: Senarai Sekolah (tab Tetapan Sistem)
   function saSettingsTabs(active) {
     return '<div class="tabs page-tabs noprint" role="tablist"><button class="tab' + (active === 'sa-tetapan' ? ' on' : '') + '" data-go="sa-tetapan" role="tab">Tetapan</button>' +
-      '<button class="tab' + (active === 'sa-sekolah' ? ' on' : '') + '" data-go="sa-sekolah" role="tab">Senarai Sekolah</button></div>';
+      '<button class="tab' + (active === 'sa-sekolah' ? ' on' : '') + '" data-go="sa-sekolah" role="tab">Senarai Sekolah</button>' +
+      '<button class="tab' + (active === 'sa-takwim' ? ' on' : '') + '" data-go="sa-takwim" role="tab">Urus Takwim</button></div>';
   }
+  // ------------------------------------------------------------ Super Admin: Urus Takwim (Iterasi 6B-a; tab Tetapan Sistem)
+  // Takwim ringkas = 4 bahagian × Kumpulan A/B daripada PDF Kalendar Akademik KPM. Diisi manual (pra-isi OCR tidak tersedia —
+  // spike 6B-0). Semakan pelayan wajib lulus; "Sahkan" memerlukan sebab dan PDF rujukan. Versi lama kekal (Diganti).
+  var CALY = { year: 0 };
+  var CAL_ST = { DRAFT: ['Draf', 'warn'], CONFIRMED: ['Disahkan', 'ok'], SUPERSEDED: ['Diganti', ''] };
+  var DOW_MS = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu'];
+  function calGroupHtml(grp, g, labels, wsDefault, errs, chk) {
+    g = g || { terms: [], weekStart: wsDefault[grp] };
+    var ws = g.weekStart === undefined || g.weekStart === '' ? wsDefault[grp] : Number(g.weekStart);
+    var e = function (k) { return errs[k] ? '<div class="error">' + esc(errs[k]) + '</div>' : ''; };
+    var inv = function (k) { return errs[k] ? ' aria-invalid="true"' : ''; };
+    return '<fieldset class="cal-grp"><legend>Kumpulan ' + grp + (grp === 'A' ? ' (Kedah, Kelantan, Terengganu)' : ' (negeri lain)') + '</legend>' +
+      '<div class="field"><label for="cal-' + grp + '-ws">Hari pertama minggu sekolah</label><select id="cal-' + grp + '-ws" data-ws="' + grp + '"' + inv(grp + '_ws') + '>' +
+      DOW_MS.map(function (d, i) { return '<option value="' + i + '"' + (i === ws ? ' selected' : '') + '>' + d + '</option>'; }).join('') + '</select>' + e(grp + '_ws') + '</div>' +
+      '<div class="cal-wrap"><table class="cal-t"><caption class="sr-only">Takwim Kumpulan ' + grp + '</caption><thead><tr><th>Bahagian</th><th>Tarikh mula</th><th>Tarikh akhir</th><th>Bilangan minggu (PDF)</th><th>Dikira</th></tr></thead><tbody>' +
+      [0, 1, 2, 3].map(function (i) {
+        var t = (g.terms || [])[i] || {}, k = grp + (i + 1), comp = chk && chk.computed && chk.computed[grp] ? chk.computed[grp][i] : '';
+        return '<tr><th scope="row">' + esc(labels[i]) + '</th>' +
+          '<td><input type="date" aria-label="' + esc(labels[i]) + ' Kumpulan ' + grp + ' tarikh mula" data-t="' + grp + '|' + i + '|start" value="' + esc(t.start || '') + '"' + inv(k + '_s') + '>' + e(k + '_s') + '</td>' +
+          '<td><input type="date" aria-label="' + esc(labels[i]) + ' Kumpulan ' + grp + ' tarikh akhir" data-t="' + grp + '|' + i + '|end" value="' + esc(t.end || '') + '"' + inv(k + '_e') + '>' + e(k + '_e') + '</td>' +
+          '<td><input type="number" min="1" max="26" inputmode="numeric" aria-label="' + esc(labels[i]) + ' Kumpulan ' + grp + ' bilangan minggu" data-t="' + grp + '|' + i + '|weeks" value="' + esc(t.weeks === undefined ? '' : t.weeks) + '"' + inv(k + '_w') + '>' + e(k + '_w') + '</td>' +
+          '<td class="num">' + (comp === '' || comp === undefined ? '—' : comp) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      (chk && chk.totals ? '<p class="small">Jumlah minggu persekolahan dikira: <b>' + chk.totals[grp] + '</b></p>' : '') + '</fieldset>';
+  }
+  function calCollect() {
+    var o = { A: { terms: [{}, {}, {}, {}] }, B: { terms: [{}, {}, {}, {}] } };
+    $all('[data-ws]').forEach(function (s) { o[s.dataset.ws].weekStart = Number(s.value); });
+    $all('[data-t]').forEach(function (inp) { var k = inp.dataset.t.split('|'); o[k[0]].terms[Number(k[1])][k[2]] = k[2] === 'weeks' ? (inp.value === '' ? '' : Number(inp.value)) : inp.value; });
+    return o;
+  }
+  PAGES['sa-takwim'] = function () {
+    var cy = new Date().getFullYear();
+    if (!CALY.year) CALY.year = cy + 1;
+    call('admin.cal.get', { year: CALY.year }).then(function (r) {
+      if (!r.ok) return errorBox(r);
+      var cur = r.current, chk = r.check, errs = (chk && chk.errors) || {};
+      var st = cur ? CAL_ST[cur.status] || [cur.status, ''] : null;
+      var yrs = [cy - 1, cy, cy + 1, cy + 2];
+      content(saSettingsTabs('sa-takwim') + '<div class="section"><div class="toolbar"><h2 class="flex1">Urus Takwim</h2>' +
+        '<select id="cal-year" aria-label="Tahun takwim">' + yrs.map(function (y) { return '<option value="' + y + '"' + (y === r.year ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
+        (st ? '<span class="badge ' + st[1] + '">' + st[0] + ' · versi ' + cur.versionNo + '</span>' : '<span class="badge">Belum ada takwim</span>') + '</div>' +
+        '<p class="small muted">Masukkan 4 bahagian persekolahan (Penggal 1 bahagian 1–2, Penggal 2 bahagian 1–2) bagi setiap kumpulan, tepat seperti dalam PDF Kalendar Akademik KPM. Cuti perayaan tambahan dan cuti umum tidak dimasukkan. Semak setiap nilai terhadap PDF sebelum mengesahkan.</p>' +
+        '<div class="toolbar"><label class="btn sm" for="cal-pdf">Muat naik PDF KPM</label><input type="file" id="cal-pdf" accept="application/pdf" class="sr-only">' +
+        (cur && cur.pdf ? '<button class="btn sm" type="button" id="cal-view">Buka PDF rujukan</button><span class="small muted">' + esc(cur.pdf.name) + ' · ' + Math.round(cur.pdf.bytes / 1024) + ' KB</span>' : '<span class="small muted">Belum ada PDF rujukan (maksimum 10 MB).</span>') +
+        '</div><div id="cal-pdf-link" class="small"></div></div>' +
+        '<form id="calf" novalidate class="section"><div class="form-alert hidden" role="alert"></div>' +
+        (cur && cur.status === 'CONFIRMED' ? '<div class="alert">Takwim ini telah disahkan. Menyimpan perubahan akan mencipta <b>versi baharu (Draf)</b>; versi disahkan kekal digunakan sehingga versi baharu disahkan.</div>' : '') +
+        '<div class="cal-groups">' + calGroupHtml('A', cur && cur.A, r.labels, r.weekStartDefault, errs, chk) + calGroupHtml('B', cur && cur.B, r.labels, r.weekStartDefault, errs, chk) + '</div>' +
+        (chk && chk.warnings && chk.warnings.length ? '<div class="alert warn"><b>Amaran (tidak menghalang):</b><ul>' + chk.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></div>' : '') +
+        (chk ? (chk.ok ? '<p class="ok-t small">Semakan lulus.</p>' : '<p class="small alert err">' + Object.keys(errs).length + ' ralat — betulkan medan bertanda merah.</p>') : '') +
+        '<div class="toolbar"><button class="btn primary" type="submit">Simpan Draf dan semak</button>' +
+        (cur && cur.status === 'DRAFT' ? '<button class="btn" type="button" id="cal-confirm"' + (chk && chk.ok && cur.pdf ? '' : ' disabled') + '>Sahkan takwim…</button>' : '') + '</div></form>' +
+        '<div class="section"><h3>Sejarah versi</h3>' + UI.table({ caption: 'Versi takwim', rows: r.versions, empty: 'Tiada versi.', cols: [
+          { label: 'Versi', w: 10, html: function (v) { return 'v' + v.versionNo; } },
+          { label: 'Status', w: 16, html: function (v) { var s = CAL_ST[v.status] || [v.status, '']; return '<span class="badge ' + s[1] + '">' + s[0] + '</span>'; } },
+          { label: 'Disahkan', w: 22, prio: 2, html: function (v) { return v.confirmedAt ? esc(fmtTs(v.confirmedAt)) : '—'; } },
+          { label: 'Sebab', html: function (v) { return UI.clamp(v.reason || '—'); } }] }) + '</div>');
+      bindGo();
+      $('#cal-year').onchange = function () { CALY.year = Number($('#cal-year').value); go('sa-takwim'); };
+      $('#cal-pdf').onchange = function () {
+        var f = $('#cal-pdf').files[0]; if (!f) return;
+        if (f.size > r.pdfMaxBytes) return toast('Fail melebihi 10 MB.');
+        toast('Memuat naik PDF…');
+        readB64(f).then(function (b64) { return call('admin.cal.upload', { year: r.year, file: { name: f.name, b64: b64 } }, { write: true }); })
+          .then(function (res) { if (!res.ok) return toast(res.errors ? res.errors[Object.keys(res.errors)[0]] : (res.message || 'Ralat.')); toast('PDF rujukan disimpan.'); go('sa-takwim'); });
+      };
+      var vw = $('#cal-view'); if (vw) vw.onclick = function () {
+        busy(vw, true, 'Memuatkan…');
+        call('admin.cal.pdf', { calendarId: cur.id }).then(function (p) {
+          busy(vw, false); if (!p.ok) return toast(p.message || 'Ralat.');
+          var bin = atob(p.b64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          var url = URL.createObjectURL(new Blob([arr], { type: 'application/pdf' }));
+          $('#cal-pdf-link').innerHTML = '<a href="' + url + '" target="_blank" rel="noopener">Buka PDF dalam tab baharu</a> (pemapar PDF pelayar; tidak dikongsi)';
+          window.open(url, '_blank', 'noopener');
+        });
+      };
+      onSubmit($('#calf'), function (d, form) {
+        var o = calCollect();
+        return call('admin.cal.save', { year: r.year, calendarId: cur ? cur.id : '', baseVersion: cur ? cur.version : undefined, A: o.A, B: o.B }, { write: true }).then(function (res) {
+          if (!res.ok) return showErrors(form, res);
+          toast(res.check.ok ? 'Draf disimpan. Semakan lulus.' : 'Draf disimpan. Betulkan ralat sebelum mengesahkan.'); go('sa-takwim');
+        });
+      });
+      var cf = $('#cal-confirm'); if (cf) cf.onclick = function () {
+        reasonModal('Sahkan takwim ' + r.year + ' (versi ' + cur.versionNo + ')', function (reason) {
+          return call('admin.cal.confirm', { calendarId: cur.id, baseVersion: cur.version, reason: reason }, { write: true }).then(function (res) {
+            if (res.ok) { closeModal(); toast('Takwim ' + r.year + ' disahkan. Guru kini melihat tarikh minggu dalam Rancangan Tahunan.'); go('sa-takwim'); }
+            return res;
+          });
+        });
+      };
+    });
+  };
   var SCH = { q: '', state: '', level: '', status: 'ACTIVE', page: 1 };
   var SCH_ST = { ACTIVE: 'Aktif (disahkan)', UNVERIFIED: 'Belum disahkan', MERGED: 'Digabung', INACTIVE: 'Tidak aktif / ditolak' };
   var STATE_OPTS = [['JHR', 'Johor'], ['KDH', 'Kedah'], ['KTN', 'Kelantan'], ['MLK', 'Melaka'], ['NSN', 'Negeri Sembilan'], ['PHG', 'Pahang'], ['PRK', 'Perak'], ['PLS', 'Perlis'],
