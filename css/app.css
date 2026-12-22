@@ -298,6 +298,9 @@ td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .shell .grp-items .mi { padding-left: calc(var(--s3) + var(--s4)) !important; }
   .shell .tag, .shell .uinfo { display: inline-flex !important; }
   .shell .uinfo { display: grid !important; }
+  /* 6B-b (tambahan 2): laci sidebar boleh diskrol sepenuhnya — Log keluar sentiasa boleh dicapai (skrin pendek / bar alamat mudah alih) */
+  .sidebar { bottom: 0; height: 100vh; height: 100dvh; max-height: 100dvh; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .sidebar nav.mainnav { flex: none; overflow: visible; -webkit-mask-image: none; mask-image: none; }
   .shell .side-top { flex-direction: row !important; }
   .shell .brand-icon { display: none !important; }
   .shell .mi { justify-content: flex-start !important; padding: 0 var(--s3) !important; height: 44px; }
@@ -715,3 +718,76 @@ table.rt-grid tr.mend td, table.rt-grid tr.mend th { border-bottom: 2px solid #C
 .auth-foot { text-align: center; margin-top: 14px; }
 .auth-foot .linkbtn { font-size: .85rem; }
 .pkg-wait { margin-bottom: 14px; }
+
+/* 6B-b: dashboard ikut peranan PBK (F2/F3) + cetak ringkasan bulanan (dokumen KARIS, bukan rasmi) */
+.dash-week .dw-grades { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.dash-week .dw-grade h3 { margin: 4px 0 6px; font-size: 1rem; }
+.dash-week .dw-item { padding: 8px 0; border-top: 1px solid var(--line); }
+.dw-top { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.dw-text { margin: 4px 0 6px; }
+.dm-st { font-size: .85rem; white-space: nowrap; }
+.dm-st.ok { color: var(--ok, #1b7f3b); } .dm-st.warn { color: var(--warn-ink, #8a5a00); } .dm-st.none { color: var(--muted, #666); }
+.dm-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.dm-head h2 { margin: 0; margin-right: auto; }
+.dm-sel { display: inline-flex; gap: 6px; align-items: center; font-size: .9rem; }
+.dm-sel select { width: auto; }
+.dm-grades { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 10px 0 14px; }
+.dm-grade { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.dm-grade h3 { margin: 0 0 6px; font-size: 1rem; }
+.dm-cell { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 3px 0; border-top: 1px dashed var(--line); }
+.dm-cell.hol { opacity: .8; }
+.dm-w { font-weight: 700; min-width: 2.2em; font-variant-numeric: tabular-nums; }
+.dm-gridwrap { overflow-x: auto; }
+.dm-grid { border-collapse: collapse; font-variant-numeric: tabular-nums; min-width: 640px; width: 100%; }
+.dm-grid caption { text-align: left; padding-bottom: 4px; }
+.dm-grid th, .dm-grid td { border: 1px solid var(--line); padding: 4px 6px; text-align: center; white-space: nowrap; }
+.dm-grid th[scope=row] { text-align: left; }
+.dm-grid .cur { background: var(--soft, #eef4ff); }
+.sc-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+@page rb { size: A4 portrait; margin: 16mm; }
+@media print {
+  body.printing-rb .rb-doc { page: rb; font-family: var(--font); color: #000; font-size: 10pt; }
+  .rb-label { text-align: right; font-size: 8.5pt; font-weight: 700; border: 0.5pt solid #000; padding: 2pt 4pt; display: inline-block; float: right; }
+  .rb-h { font-size: 13pt; margin: 0 0 4pt; clear: both; }
+  .rb-meta { margin: 0 0 8pt; font-size: 9.5pt; }
+  .rb-g { font-size: 11pt; margin: 10pt 0 4pt; break-after: avoid; }
+  .rb-t { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  .rb-t th, .rb-t td { border: 0.5pt solid #777; padding: 2.5pt 4pt; text-align: left; vertical-align: top; color: #000; }
+  .rb-t tr { break-inside: avoid; }
+  .rb-note { font-size: 8.5pt; margin-top: 8pt; }
+  .rb-foot { margin-top: 10pt; font-size: 8pt; color: #333; display: flex; gap: 4pt; align-items: center; }
+}
+
+/* 6B-b: Rancangan Tahunan mod paparan (lalai) — tanpa panel kiri; mudah dibaca pada 375 px */
+.rt-body.view { grid-template-columns: 1fr; }
+@media (max-width: 600px) {
+  .rt-view .rt-grid { min-width: 0; width: 100%; table-layout: auto; }
+  .rt-view .rt-grid th, .rt-view .rt-grid td { padding: 6px 4px; }
+  .rt-view .rt-grid .rt-month { writing-mode: vertical-rl; transform: rotate(180deg); width: 22px; font-size: .8rem; }
+  .rt-view .rt-grid .rt-wk { width: 34px; font-size: .85rem; }
+  .rt-view .rt-grid .rt-cell { min-width: 0; overflow-wrap: anywhere; }
+  .rt-view .chip { padding: 6px 8px; }
+  .rt-view .scroll-hint { display: none; }
+  .rt-cov { position: static; } /* 6B-b: kotak liputan tidak melekat pada skrin kecil (grid boleh dibaca) */
+}
+
+/* ---------- 6B-b (tambahan 2) ---------- */
+/* Skrin rendah (desktop/tab mendatar): seluruh sidebar boleh diskrol supaya Log keluar tidak terpotong */
+@media (min-width: 768px) and (max-height: 620px) {
+  .sidebar { overflow-y: auto; }
+  .sidebar nav.mainnav { flex: none; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+}
+/* Menu akaun di bar atas (laluan kedua Log keluar) */
+.top-user { flex: none; display: inline-flex; }
+.top-user .rowmenu-btn.top-umenu { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); background: transparent; }
+.top-user .rowmenu-btn.top-umenu .avatar { width: 36px; height: 36px; font-size: .85rem; }
+.top-user .rowmenu-btn.top-umenu:hover, .top-user .rowmenu-btn.top-umenu[aria-expanded=true] { background: rgba(255,255,255,.18); }
+.top-user .rowmenu-btn.top-umenu:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+/* Butang mata kata laluan (tekan dan tahan) */
+.pw-wrap { position: relative; display: block; }
+.pw-wrap input { width: 100%; padding-right: 52px; }
+.pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--r-md);
+  background: transparent; color: var(--slate); cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pw-eye svg { fill: currentColor; }
+.pw-eye:hover, .pw-eye[aria-pressed=true] { background: var(--lav); color: var(--purple); }
+.pw-eye:focus-visible { outline: 3px solid var(--purple); outline-offset: 1px; }

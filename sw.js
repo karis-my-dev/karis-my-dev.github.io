@@ -8,7 +8,7 @@
  * Tiada data guru atau murid disimpan dalam Cache Storage.
  */
 'use strict';
-var VERSION = 'karis-dev-6.1';
+var VERSION = 'karis-dev-6.4';
 var SHELL = [
   './',
   'index.html',

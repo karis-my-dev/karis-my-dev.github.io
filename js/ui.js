@@ -115,15 +115,16 @@
     }).join('');
     return '<div class="ui-table-wrap"><table class="ui-t ' + (spec.cls || '') + '">' + (spec.caption ? '<caption class="sr-only">' + esc(spec.caption) + '</caption>' : '') + head + '<tbody>' + body + '</tbody></table></div>';
   }
-  function menuBtnHtml(nm) {
-    return '<button type="button" class="rowmenu-btn" data-ui-menu aria-haspopup="menu" aria-expanded="false" aria-label="Tindakan' + (nm ? ' untuk ' + esc(nm) : '') + '">' +
-      '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>';
+  function menuBtnHtml(nm, opt) {
+    opt = opt || {};
+    return '<button type="button" class="rowmenu-btn' + (opt.cls ? ' ' + esc(opt.cls) : '') + '" data-ui-menu aria-haspopup="menu" aria-expanded="false" aria-label="' + (opt.aria ? esc(opt.aria) : 'Tindakan' + (nm ? ' untuk ' + esc(nm) : '')) + '">' +
+      (opt.inner || '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>') + '</button>';
   }
-  /** Butang menu ⋯ berdiri sendiri (kad, pengepala): items = [{label, run, risky, confirm}]. */
-  function menu(items, name) {
+  /** Butang menu ⋯ berdiri sendiri (kad, pengepala): items = [{label, run, risky, confirm}]. opt: {aria, cls, inner} (6B-b: menu akaun bar atas). */
+  function menu(items, name, opt) {
     items = (items || []).filter(Boolean); if (!items.length) return '';
     var id = 'uim' + (++tseq); TABLES[id] = { rows: [null], actions: function () { return items; } }; gc();
-    return '<span class="ui-menu" data-ui-t="' + id + '" data-ui-i="0">' + menuBtnHtml(name) + '</span>';
+    return '<span class="ui-menu" data-ui-t="' + id + '" data-ui-i="0">' + menuBtnHtml(name, opt) + '</span>';
   }
   function gc() { // buang pendaftaran jadual/menu yang tiada lagi dalam DOM
     if (tseq % 40) return;
