@@ -526,27 +526,6 @@ table.rt-grid tr.mend td, table.rt-grid tr.mend th { border-bottom: 2px solid #C
 .modal-bg.sheet { place-items: end center; padding: 0; }
 .modal.sheet { border-radius: 20px 20px 0 0; max-height: 85vh; max-width: 100%; }
 .sa-item-body { max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
-/* Lembaran kerja A4 (pratonton + cetakan) */
-.lk-preview { overflow-x: auto; }
-.lk-sheet { background: #fff; color: #000; max-width: 190mm; margin: 0 auto; padding: 10mm; border: 1px solid var(--line); font-size: 11pt; line-height: 1.4; }
-.lk-school { text-align: center; font-weight: 700; text-transform: uppercase; }
-.lk-head { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1.5px solid #000; padding-bottom: 4px; margin-bottom: 6px; font-size: 13pt; }
-.lk-head span { font-size: 9pt; color: #444; }
-.lk-name { font-size: 10pt; margin-bottom: 8px; }
-.lk-ins { margin: 0 0 8px; }
-.lk-block { border: 1px solid #999; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; break-inside: avoid; page-break-inside: avoid; }
-.lk-block h4 { margin: 0 0 4px; font-size: 11pt; }
-.lk-block p { margin: 0 0 6px; }
-.lk-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
-.lk-item { border: 1px dashed #aaa; border-radius: 6px; padding: 6px; min-height: 40px; }
-.lk-img { border: 1px solid #777; background: #f4f4f4; min-height: 60px; display: grid; place-items: center; text-align: center; font-size: 9pt; color: #333; padding: 4px; border-radius: 4px; margin-bottom: 4px; }
-.lk-line { border-bottom: 1px solid #777; height: 22px; }
-.lk-opts { list-style: none; padding: 0; margin: 4px 0; display: grid; gap: 4px; }
-.lk-tbl { width: 100%; border-collapse: collapse; font-size: 10pt; }
-.lk-tbl th, .lk-tbl td { border: 1px solid #777; padding: 4px 6px; height: 26px; color: #000; text-transform: none; letter-spacing: 0; text-align: left; }
-.lk-box { border: 1px solid #777; min-height: 70px; padding: 6px; }
-.lk-sent { font-style: italic; }
-.lk-foot { margin-top: 10px; border-top: 1px solid #999; padding-top: 4px; font-size: 8pt; color: #444; }
 @media (max-width: 1000px) { .bk-body { grid-template-columns: 1fr; } .bk-side { position: static; max-height: none; } }
 @media (max-width: 767px) {
   .bk-kv { grid-template-columns: 1fr; }
@@ -554,10 +533,10 @@ table.rt-grid tr.mend td, table.rt-grid tr.mend th { border-bottom: 2px solid #C
   .bk-step .st-text, .bk-step .si-text { grid-column: 1 / -2; }
   .bk-lv { width: 100%; }
 }
-@page lk { size: A4 portrait; margin: 12mm; }
+@page lk { size: A4 portrait; margin: 15.5mm; } /* 7A: jidar ≥ 15 mm (15.5 mm memberi ruang untuk garis sempadan & pembundaran piksel Chrome) */
 @page pa { size: A4 portrait; margin: 16mm; }
 @media print {
-  body.printing-lk .lk-sheet { page: lk; border: 0; padding: 0; max-width: none; }
+  body.printing-lk .lk-sheet { page: lk; border: 0; padding: 0; width: auto; height: 265mm; } /* kawasan cetak 179 × 266 mm */
   body.printing-pa .pa-doc { page: pa; font-family: var(--font); color: #000; font-size: 10.5pt; }
   .pa-school { text-align: center; font-weight: 700; text-transform: uppercase; }
   .pa-title { text-align: center; font-weight: 700; margin: 2pt 0 8pt; }
@@ -823,49 +802,99 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .pkg-price { font-size: 1.3rem; font-weight: 700; color: var(--purple-deep); }
 /* 6C: penunjuk "Mengemas kini…/Menyimpan…" di bawah bar atas — tidak menindih menu akaun (6B-b) */
 #sync { top: 72px; pointer-events: none; }
-/* Iterasi 7 — templat lembaran kerja (contoh): seni garis SVG, senarai semak, padankan, isi tempat kosong, kad, mewarna; Tahun 1–2 fon besar */
+/* Lembaran kerja A4 (pratonton + cetakan) — 7A: helaian = halaman A4 dengan jidar ≥ 15 mm di semua tepi (pratonton: padding 15.5 mm;
+   cetakan: @page lk margin 15.5 mm). Blok berkembang (flex) supaya kandungan memenuhi halaman tanpa melimpah. */
+.lk-preview { overflow-x: auto; }
+.lk-preview .bk-top h3 { margin: 0; }
+.lk-sheet { --lh: 9mm; box-sizing: border-box; width: 210mm; height: 297mm; margin: 0 auto; padding: 15.5mm; background: #fff; color: #000; border: 1px solid var(--line);
+  font-size: 12pt; line-height: 1.35; display: flex; flex-direction: column; text-align: left; }
+.lk-sheet *, .lk-sheet *::before, .lk-sheet *::after { box-sizing: border-box; }
+.lk-school { text-align: center; font-weight: 700; text-transform: uppercase; font-size: 10pt; margin-bottom: 1mm; }
+.lk-head { border-bottom: 2px solid #000; padding-bottom: 1.5mm; margin-bottom: 2.5mm; font-size: 16pt; line-height: 1.2; }
+.lk-name { display: flex; gap: 5mm; font-size: 11pt; margin-bottom: 3mm; }
+.lk-name span { display: flex; align-items: flex-end; gap: 1.5mm; white-space: nowrap; }
+.lk-name span:first-child { flex: 1 1 auto; }
+.lk-name span:not(:first-child) { flex: 0 0 40mm; }
+.lk-name i { flex: 1; border-bottom: 1px solid #000; height: 1.1em; }
+.lk-ins { margin: 0 0 3mm; }
+.lk-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 3mm; }
+.lk-block { border: 1px solid #888; border-radius: 2mm; padding: 2.5mm 3.5mm; margin: 0; display: flex; flex-direction: column; break-inside: avoid; page-break-inside: avoid; }
+.lk-w0 { flex: 0 0 auto; } .lk-w1 { flex: 1 0 auto; } .lk-w2 { flex: 2 0 auto; } .lk-w3 { flex: 3 0 auto; } .lk-w4 { flex: 4 0 auto; }
+.lk-block h4 { margin: 0 0 1.5mm; font-size: 1em; }
+.lk-block p { margin: 0 0 1.5mm; }
+.lk-gw { flex: 1 1 auto; display: flex; flex-direction: column; }
+.lk-n1 { --n: 1; } .lk-n2 { --n: 2; } .lk-n3 { --n: 3; } .lk-n4 { --n: 4; } .lk-n5 { --n: 5; } .lk-n6 { --n: 6; }
+.lk-n7 { --n: 7; } .lk-n8 { --n: 8; } .lk-n9 { --n: 9; } .lk-n10 { --n: 10; } .lk-n11 { --n: 11; } .lk-n12 { --n: 12; }
+.lk-lines { flex: 1 1 0; min-height: calc(var(--n, 2) * var(--lh)); overflow: hidden; }
+.lk-lines.fixed { flex: 0 0 auto; min-height: 0; }
+.lk-line { height: var(--lh); border-bottom: 1px solid #666; }
+.lk-fit { position: relative; flex: 1 1 0; min-height: 30mm; }
+.lk-fit > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .lk-art { display: block; width: 100%; height: auto; }
-.lk-ico { width: 34px; height: 34px; flex: 0 0 auto; }
-.lk-colour { max-width: 150mm; margin: 4px auto; }
-.lk-key { text-align: center; font-weight: 700; letter-spacing: .04em; white-space: pre-wrap; }
-.lk-tick { display: inline-block; width: 22px; height: 22px; border: 1.5px solid #000; border-radius: 50%; vertical-align: middle; }
-.lk-chk td, .lk-chk th { vertical-align: middle; }
-.lk-chk .c { text-align: center; width: 18%; }
-.lk-chk-l { display: flex; align-items: center; gap: 8px; }
-.lk-match { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28mm; }
-.lk-match-col { display: grid; gap: 8px; align-content: space-around; }
-.lk-match-l, .lk-match-r { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.lk-ico { width: 11mm; height: 11mm; flex: 0 0 auto; }
+.lk-img { border: 1px solid #777; background: #f4f4f4; min-height: 60px; display: grid; place-items: center; text-align: center; font-size: 9pt; color: #333; padding: 4px; border-radius: 4px; margin-bottom: 4px; }
+.lk-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 2.5mm; }
+.lk-items.stack { display: flex; flex-direction: column; }
+.lk-items.stack .lk-item { flex: 1 1 auto; display: flex; flex-direction: column; }
+.lk-item { border: 1px dashed #aaa; border-radius: 1.5mm; padding: 2mm; min-height: 12mm; }
+.lk-opts { list-style: none; padding: 0; margin: 1mm 0; display: flex; flex-direction: column; justify-content: space-around; gap: 2mm; }
+.lk-opts.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52mm, 1fr)); align-content: space-around; }
+.lk-opts li { display: flex; align-items: center; gap: 2.5mm; }
+.lk-sq { display: inline-block; width: 5mm; height: 5mm; border: 1.5px solid #000; flex: 0 0 auto; }
+.lk-tbl { width: 100%; border-collapse: collapse; font-size: .92em; }
+.lk-gw > .lk-tbl { flex: 1 1 auto; height: 100%; }
+.lk-tbl th, .lk-tbl td { border: 1px solid #777; padding: 1.2mm 2mm; height: 9mm; color: #000; text-transform: none; letter-spacing: 0; text-align: left; vertical-align: middle; }
+.lk-tbl th { background: none; font-weight: 700; }
+.lk-box { border: 1px solid #777; min-height: 18mm; padding: 2mm; }
+.lk-sent { font-style: italic; }
+.lk-sent2 { margin: 2mm 0 0 !important; }
+.lk-fu { margin: 2mm 0 0 !important; font-style: italic; }
+.lk-foot { margin-top: 2mm; border-top: 1px solid #999; padding-top: 1mm; font-size: 8pt; color: #444; }
+/* Templat 7A */
+.lk-colour { flex: 1 1 0; display: flex; flex-direction: column; }
+.lk-colour > .lk-fit { min-height: 60mm; }
+.lk-cgrid { flex: 1 1 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 3mm; }
+.lk-cgrid.c3 { grid-template-columns: 1fr 1fr 1fr; }
+.lk-ccell { display: flex; flex-direction: column; border: 1px dashed #aaa; border-radius: 2mm; padding: 2mm; }
+.lk-ccell .lk-fit { min-height: 28mm; }
+.lk-clab { text-align: center; margin-top: 1mm; }
+.lk-key { text-align: center; font-weight: 700; letter-spacing: .04em; white-space: pre-wrap; margin: 2mm 0 0 !important; }
+.lk-tick { display: inline-block; width: 7mm; height: 7mm; border: 1.5px solid #000; border-radius: 50%; vertical-align: middle; }
+.lk-chk .c { text-align: center; width: 17%; }
+.lk-chk-l { display: flex; align-items: center; gap: 3mm; }
+.lk-match { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 26mm; }
+.lk-match-col { display: flex; flex-direction: column; justify-content: space-around; gap: 2mm; }
+.lk-match-l, .lk-match-r { display: flex; align-items: center; gap: 2.5mm; min-height: 12mm; }
 .lk-match-l span:not(.lk-dot) { flex: 1; }
-.lk-dot { width: 9px; height: 9px; border-radius: 50%; background: #000; flex: 0 0 auto; }
-.lk-bubble { border: 1.5px solid #000; border-radius: 14px; padding: 4px 10px; }
-.lk-bank { border: 1.5px dashed #000; border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
-.lk-bank .small { flex-basis: 100%; color: #333; }
-.lk-bank span:not(.small) { font-weight: 700; }
-.lk-fill { margin: 0; padding-left: 20px; display: grid; gap: 10px; line-height: 1.8; }
-.lk-cut { position: relative; border: 1.5px dashed #000; border-radius: 4px; padding: 6mm; max-width: 130mm; margin: 0 auto; }
-.lk-scis { position: absolute; top: -12px; left: 10px; background: #fff; padding: 0 4px; font-size: 14pt; }
-.lk-card { position: relative; border: 2px solid #000; border-radius: 10px; padding: 12mm 14mm; min-height: 70mm; display: grid; gap: 8px; align-content: start; }
-.lk-corner { position: absolute; width: 14mm; height: 14mm; }
+.lk-dot { width: 3mm; height: 3mm; border-radius: 50%; background: #000; flex: 0 0 auto; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.lk-bubble { border: 1.5px solid #000; border-radius: 5mm; padding: 1.2mm 3.5mm; }
+.lk-bank { border: 1.5px dashed #000; border-radius: 2mm; padding: 2mm 3mm; margin-bottom: 2mm; display: flex; flex-wrap: wrap; gap: 1.5mm 6mm; align-items: center; }
+.lk-bank-h { flex-basis: 100%; color: #333; font-size: .9em; }
+.lk-bank span { font-weight: 700; }
+.lk-fill { margin: 0; padding-left: 7mm; display: flex; flex-direction: column; justify-content: space-around; gap: 3mm; line-height: 1.9; }
+.lk-fill li > .lk-ico { display: inline-block; vertical-align: middle; margin-right: 2mm; }
+.lk-cut { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; border: 1.5px dashed #000; border-radius: 1.5mm; padding: 5mm; width: 100%; max-width: 150mm; margin: 2mm auto 0; }
+.lk-scis { position: absolute; top: -4.5mm; left: 4mm; background: #fff; padding: 0 1.5mm; font-size: 14pt; line-height: 1; }
+.lk-card { position: relative; flex: 1 1 auto; border: 2px solid #000; border-radius: 4mm; padding: 14mm 15mm 12mm; display: flex; flex-direction: column; gap: 3mm; }
+.lk-corner { position: absolute; width: 13mm; height: 13mm; }
 .lk-corner.tl { top: 2mm; left: 2mm; } .lk-corner.tr { top: 2mm; right: 2mm; } .lk-corner.bl { bottom: 2mm; left: 2mm; } .lk-corner.br { bottom: 2mm; right: 2mm; }
-.lk-card-h { text-align: center; font-size: 1.6em; font-weight: 700; }
-.lk-card-f { display: flex; gap: 6px; align-items: flex-end; }
-.lk-fillin { flex: 1; border-bottom: 1px solid #777; min-height: 1.2em; }
-.lk-card-from { margin-top: 6px; }
-.lk-faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(28mm, 1fr)); gap: 8px; text-align: center; }
-.lk-face .lk-art { width: 26mm; margin: 0 auto 2px; }
-.lk-drawart { max-width: 90mm; margin: 4px auto; }
-.lk-drawbox { min-height: 80mm; }
-.lk-sent2 { margin: 8px 0 0; }
-.lk-sheet.lk-big { font-size: 14pt; line-height: 1.5; }
-.lk-sheet.lk-big .lk-head { font-size: 16pt; }
-.lk-sheet.lk-big .lk-block h4 { font-size: 14pt; }
-.lk-sheet.lk-big .lk-line { height: 34px; }
-.lk-sheet.lk-big .lk-ico { width: 46px; height: 46px; }
-.lk-sheet.lk-big .lk-tick { width: 30px; height: 30px; }
-.lk-sheet.lk-big .lk-tbl { font-size: 13pt; }
-.lk-sheet.lk-big .lk-name { font-size: 12pt; }
-.lk-t-action_plan .lk-items { grid-template-columns: 1fr; }
-.lk-t-table .lk-tbl td { height: 34px; }
-.lk-sheet.lk-big .lk-match-l, .lk-sheet.lk-big .lk-match-r { min-height: 92px; }
-.lk-sheet.lk-big .lk-match .lk-ico { width: 78px; height: 78px; }
-.lk-sheet.lk-big .lk-match { gap: 10px 24mm; }
+.lk-card-h { text-align: center; font-size: 1.7em; font-weight: 700; }
+.lk-card-f { display: flex; gap: 2mm; align-items: flex-end; }
+.lk-fillin { flex: 1; border-bottom: 1px solid #666; min-height: 1.2em; }
+.lk-faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(30mm, 1fr)); gap: 3mm; text-align: center; }
+.lk-face .lk-art { width: 26mm; margin: 0 auto 1mm; }
+.lk-drawart { min-height: 70mm; }
+.lk-drawbox { flex: 1 1 0; min-height: 60mm; border: 1px solid #777; border-radius: 1.5mm; }
+/* Tahun 1–2: fon besar, ruang luas */
+.lk-sheet.lk-big { --lh: 12mm; font-size: 15pt; line-height: 1.4; }
+.lk-sheet.lk-big .lk-head { font-size: 21pt; }
+.lk-sheet.lk-big .lk-name { font-size: 13pt; }
+.lk-sheet.lk-big .lk-ico { width: 17mm; height: 17mm; }
+.lk-sheet.lk-big .lk-tick { width: 10mm; height: 10mm; }
+.lk-sheet.lk-big .lk-sq { width: 7mm; height: 7mm; }
+.lk-sheet.lk-big .lk-tbl th, .lk-sheet.lk-big .lk-tbl td { height: 13mm; }
+.lk-sheet.lk-big .lk-match-l, .lk-sheet.lk-big .lk-match-r { min-height: 24mm; }
+.lk-sheet.lk-big .lk-match .lk-ico { width: 24mm; height: 24mm; }
+.lk-sheet.lk-big .lk-match { gap: 3mm 22mm; }
+.lk-sheet.lk-big .lk-face .lk-art { width: 32mm; }
+.lk-sheet.lk-big .lk-opts.grid { grid-template-columns: repeat(auto-fill, minmax(50mm, 1fr)); }

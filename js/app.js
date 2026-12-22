@@ -1198,7 +1198,8 @@
       });
     };
     $('#appr').onclick = function () { // 6B-b: pop-up pengesahan (penolakan kekal dengan mesej kepada guru — aliran tidak diubah)
-      UI.confirm({ title: 'Luluskan pembayaran?', ok: 'Ya, luluskan', danger: false, body: 'Luluskan bayaran ' + rm(p.amount) + ' oleh ' + p.teacherName + ' untuk pakej ' + p.packageName + '? Langganan guru diaktifkan serta-merta.' })
+      UI.confirm({ title: 'Luluskan pembayaran?', ok: 'Ya, luluskan', danger: false, body: 'Luluskan bayaran ' + rm(p.amount) + ' oleh ' + p.teacherName + ' untuk pakej ' + p.packageName + '? Langganan guru diaktifkan serta-merta.' +
+        (Number(p.amount) !== Number(p.expected) ? ' Amaran: amaun dibayar (' + rm(p.amount) + ') berbeza daripada harga semasa (' + rm(p.expected) + '). Langganan merekod amaun yang dibayar guru.' : '') })
         .then(function (ok) { if (!ok) return; busy($('#appr'), true); decide('APPROVED').then(function () { busy($('#appr'), false); }); });
     };
     $('#rej').onclick = function () { busy($('#rej'), true); decide('REJECTED').then(function () { busy($('#rej'), false); }); };
@@ -2608,7 +2609,7 @@
       var r = function (l, v, cls) { return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><th>' + l + '</th><td class="fp-c">:</td><td>' + v + '</td></tr>'; };
       return '<section class="fp-sheet">' + (f.draft ? '<div class="fp-wm" aria-hidden="true">DRAF</div>' : '') +
         '<div class="fp-school">' + esc(p.schoolName) + '</div>' +
-        '<div class="fp-title">Pelaksanaan Aktiviti<br>Program Pembentukan Karakter<br>' + esc(f.levelTitle) + '</div>' +
+        '<div class="fp-title">Pelaksanaan Aktiviti<br>Program Pembentukan Karakter (15 minit)<br>' + esc(f.levelTitle) + '</div>' + // K47 (23 Dis 2026): templat rasmi SLOT4 slaid 3; meminda KP6
         '<table class="fp-table">' + r('Tarikh', esc(f.date)) + r('Masa', esc(f.time)) + r(esc(f.fieldLabel), esc(f.classValue)) +
         r('Elemen Teras Karakter', '<div class="fp-els">' + tick + '</div>') + r('Catatan Aktiviti', '<div class="fp-note">' + esc(f.note) + '</div>', 'fp-noterow') + '</table>' +
         '<div class="fp-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="14" height="14"> Dijana melalui KARIS' + (f.showCode ? ' · ' + esc(f.code) : '') + '<span class="fp-pg">halaman ' + (i + 1) + (n > 1 ? ' / ' + n : '') + '</span></div></section>';
@@ -3181,28 +3182,39 @@
   };
 
   // ---------- Bank Lembaran Kerja: butiran + paparan A4 berstruktur
-  // Iterasi 7: pustaka seni garis (SVG lukisan sendiri, garis hitam tanpa isian — mesra cetak hitam-putih dan boleh diwarnakan).
+  // Iterasi 7/7A: pustaka seni garis (SVG lukisan sendiri, garis hitam tanpa isian — mesra cetak hitam-putih dan boleh diwarnakan).
   // Data lembaran kerja menyimpan ID sahaja (b.art / item.art); SVG dijana di sini — tiada SVG/HTML daripada helaian dirender.
+  // 7A: tiada figura manusia (keputusan pemilik) — objek, simbol, corak, bingkai dan huruf berongga sahaja.
   var LK_ART = (function () {
     var face = function (x) { return '<circle cx="50" cy="50" r="44"/>' + x; };
     var eyes = '<circle cx="35" cy="40" r="4" fill="#000"/><circle cx="65" cy="40" r="4" fill="#000"/>';
     var drop = function (x, y) { return '<path d="M' + x + ' ' + y + 'q-4 6 0 9q4-3 0-9z"/>'; };
-    var flag = (function () {
+    var star = function (cx, cy, R, r, n) {
+      var pts = [], i; for (i = 0; i < 2 * n; i++) { var a = -Math.PI / 2 + i * Math.PI / n, rr = i % 2 ? r : R; pts.push((cx + rr * Math.cos(a)).toFixed(2) + ' ' + (cy + rr * Math.sin(a)).toFixed(2)); }
+      return '<path d="M' + pts.join('L') + 'Z"/>';
+    };
+    // Jalur Gemilang (nisbah 1:2): 14 jalur sama lebar, merah di atas dan putih di bawah; kanton biru = separuh lebar × 8 jalur teratas;
+    // anak bulan (bukaan ke arah bintang) dan bintang 14 bucu di dalam kanton. hints = huruf petunjuk warna (M/P/B/K).
+    var flag = function (hints) {
       var d = '<rect x="0" y="0" width="280" height="140"/>', i;
       for (i = 1; i < 14; i++) d += '<path d="M' + (i < 8 ? 140 : 0) + ' ' + i * 10 + 'H280"/>';
       d += '<rect x="0" y="0" width="140" height="80"/>';
       d += '<path d="M65.94 20.34A28 28 0 1 0 65.94 59.66A23 23 0 1 1 65.94 20.34Z"/>'; // anak bulan
-      var pts = [], cx = 97, cy = 40, R = 22, r = 9.5;
-      for (i = 0; i < 28; i++) { var a = -Math.PI / 2 + i * Math.PI / 14, rr = i % 2 ? r : R; pts.push((cx + rr * Math.cos(a)).toFixed(2) + ' ' + (cy + rr * Math.sin(a)).toFixed(2)); }
-      d += '<path d="M' + pts.join('L') + 'Z"/>'; // bintang 14 bucu
+      d += star(97, 40, 22, 9.5, 14); // bintang 14 bucu
+      if (!hints) return d;
       var t = function (x, y, s) { return '<text x="' + x + '" y="' + y + '" font-size="7" text-anchor="middle" fill="#000" stroke="none" font-family="Arial,sans-serif">' + s + '</text>'; };
       for (i = 0; i < 14; i++) { d += t(215, i * 10 + 7.5, i % 2 ? 'P' : 'M'); if (i >= 8) d += t(70, i * 10 + 7.5, i % 2 ? 'P' : 'M'); }
-      d += t(8, 10, 'B') + t(132, 76, 'B') + t(23, 43, 'K') + t(97, 43, 'K');
-      return d;
-    })();
-    var petal = function (cx, cy) { var d = '<circle cx="' + cx + '" cy="' + cy + '" r="4"/>'; for (var k = 0; k < 5; k++) { var a = k * 2 * Math.PI / 5 - Math.PI / 2; d += '<circle cx="' + (cx + 8 * Math.cos(a)).toFixed(1) + '" cy="' + (cy + 8 * Math.sin(a)).toFixed(1) + '" r="4.5"/>'; } return d; };
+      return d + t(8, 10, 'B') + t(132, 76, 'B') + t(23, 43, 'K') + t(97, 43, 'K');
+    };
+    var petal = function (cx, cy, s) { s = s || 1; var d = '<circle cx="' + cx + '" cy="' + cy + '" r="' + 4 * s + '"/>'; for (var k = 0; k < 5; k++) { var a = k * 2 * Math.PI / 5 - Math.PI / 2; d += '<circle cx="' + (cx + 8 * s * Math.cos(a)).toFixed(1) + '" cy="' + (cy + 8 * s * Math.sin(a)).toFixed(1) + '" r="' + 4.5 * s + '"/>'; } return d; };
+    var leaf = function (x, y, a) { return '<path transform="translate(' + x + ' ' + y + ') rotate(' + a + ')" d="M0 0q8-10 18 0q-10 10-18 0zM0 0h18"/>'; };
+    // Corak mewarna (bukan simbol kebangsaan): bunga berulang, geometri berjubin, bingkai daun.
+    var corakBunga = (function () { var d = '<rect x="2" y="2" width="156" height="196" rx="6"/>', r, c; for (r = 0; r < 5; r++) for (c = 0; c < 4; c++) { var x = 22 + c * 39 + (r % 2 ? 0 : 0), y = 24 + r * 38; d += petal(x, y, 1.45); if (c < 3) d += leaf(x + 12, y + 18, -20); } return d; })();
+    var corakGeo = (function () { var d = '<rect x="2" y="2" width="156" height="196"/>', r, c; for (r = 0; r < 5; r++) for (c = 0; c < 4; c++) { var x = 2 + c * 39, y = 2 + r * 39.2, m = 19.5; d += '<path d="M' + (x + m) + ' ' + (y + 3) + 'L' + (x + 36) + ' ' + (y + m) + 'L' + (x + m) + ' ' + (y + 36) + 'L' + (x + 3) + ' ' + (y + m) + 'Z"/><circle cx="' + (x + m) + '" cy="' + (y + m) + '" r="7"/><rect x="' + x + '" y="' + y + '" width="39" height="39.2"/>'; } return d; })();
+    var bingkaiDaun = (function () { var d = '<rect x="4" y="4" width="192" height="132" rx="8"/><rect x="22" y="22" width="156" height="96" rx="4"/>', i; for (i = 0; i < 7; i++) { d += leaf(26 + i * 22, 13, i % 2 ? 10 : -10) + leaf(26 + i * 22, 127, i % 2 ? -10 : 10); } for (i = 0; i < 4; i++) { d += leaf(9, 30 + i * 24, 80) + leaf(191, 30 + i * 24, 100); } return d + petal(13, 13, 0.8) + petal(187, 13, 0.8) + petal(13, 127, 0.8) + petal(187, 127, 0.8); })();
     return {
-      'jalur-gemilang': { vb: '0 0 280 140', sw: 1.2, d: flag },
+      'jalur-gemilang': { vb: '0 0 280 140', sw: 1.2, d: flag(true) },
+      'jalur-gemilang-garis': { vb: '0 0 280 140', sw: 1.4, d: flag(false) },
       'basuh-tangan': { d: '<path d="M18 12h36v10H44v8H36v-8H18z"/>' + drop(40, 36) + drop(40, 50) + '<path d="M28 94V72q0-5 5-5t5 5v-8q0-5 5-5t5 5v4q0-5 5-5t5 5v4q0-5 5-5t5 5v14q0 14-12 18z"/>' + drop(72, 40) + drop(80, 56) },
       'buah': { d: '<path d="M50 34C36 22 16 32 20 58c4 24 22 32 30 26c8 6 26-2 30-26c4-26-16-36-30-24z"/><path d="M50 34q2-12 8-18"/><path d="M54 24q10-8 18-2q-8 8-18 2z"/>' + drop(12, 22) + drop(88, 26) + drop(10, 44) },
       'tudung-saji': { d: '<ellipse cx="50" cy="82" rx="44" ry="7"/><path d="M14 80Q14 34 50 34Q86 34 86 80"/><circle cx="50" cy="29" r="5"/><path d="M24 58h52M18 70h64M50 34v46M34 38l-10 40M66 38l10 40"/>' },
@@ -3211,14 +3223,69 @@
       'mangkuk': { d: '<path d="M14 50h72q-4 30-36 32q-32-2-36-32z"/><path d="M36 86h28"/><path d="M38 42q-6-8 0-14q6-6 0-14M50 42q-6-8 0-14q6-6 0-14M62 42q-6-8 0-14q6-6 0-14"/>' },
       'buku': { d: '<path d="M50 26q-16-8-38-4v60q22-4 38 4q16-8 38-4V22q-22-4-38 4z"/><path d="M50 26v60"/><path d="M20 36q14-2 24 2M20 48q14-2 24 2M56 38q10-4 24-2M56 50q10-4 24-2"/>' },
       'pensel': { d: '<path d="M18 82l8-22 46-46 14 14-46 46z"/><path d="M26 60l14 14M64 22l14 14"/><path d="M18 82l6-2-4-4z" fill="#000"/>' },
-      'lintasan': { d: '<rect x="8" y="76" width="12" height="16"/><rect x="28" y="76" width="12" height="16"/><rect x="48" y="76" width="12" height="16"/><rect x="68" y="76" width="12" height="16"/><path d="M84 92V26"/><circle cx="84" cy="18" r="11"/><circle cx="34" cy="22" r="7"/><path d="M34 29v22M34 51l-8 18M34 51l8 18M34 36l-10 8M34 36l14 4"/><circle cx="62" cy="16" r="6"/><path d="M62 22v24M62 46l-6 22M62 46l6 22M62 30l-10 6M62 30l12-4"/>' },
+      'lampu-isyarat': { d: '<rect x="34" y="4" width="32" height="74" rx="8"/><circle cx="50" cy="20" r="9"/><circle cx="50" cy="41" r="9"/><circle cx="50" cy="62" r="9"/><path d="M50 78v16M38 95h24"/>' },
+      'beg': { d: '<rect x="22" y="26" width="56" height="64" rx="10"/><path d="M38 26v-8q0-8 12-8t12 8v8"/><rect x="32" y="58" width="36" height="22" rx="4"/><path d="M32 66h36"/>' },
+      'pasu-bunga': { d: '<path d="M30 64h40l-6 30H36z"/><path d="M26 58h48v6H26z"/><path d="M50 58V30"/><path d="M50 44q-16-2-20-16q16 0 20 16z"/><path d="M50 38q14-4 18-18q-14 2-18 18z"/>' + petal(50, 20, 0.9) },
+      'cawan': { d: '<path d="M26 22h48l-7 70H33z"/><path d="M29 44h42"/><path d="M42 58q5 5 0 10"/>' },
+      'rumah': { d: '<path d="M10 48L50 14l40 34"/><path d="M20 40v52h60V40"/><rect x="42" y="64" width="16" height="28"/><rect x="27" y="52" width="10" height="10"/><rect x="63" y="52" width="10" height="10"/>' },
+      'sekolah': { d: '<rect x="12" y="44" width="76" height="48"/><path d="M6 44L50 22l44 22"/><rect x="43" y="70" width="14" height="22"/><path d="M22 54h10v10H22zM68 54h10v10H68zM22 74h10v10H22zM68 74h10v10H68z"/><path d="M50 22V5"/><path d="M50 5h14v8H50"/>' },
+      'kedai': { d: '<path d="M14 42h72v50H14z"/><path d="M10 42l8-22h64l8 22"/><path d="M10 42q5 8 10 0q5 8 10 0q5 8 10 0q5 8 10 0q5 8 10 0q5 8 10 0q5 8 10 0q5 8 10 0"/><rect x="22" y="58" width="24" height="18"/><rect x="56" y="58" width="20" height="34"/>' },
+      'pokok': { d: '<path d="M50 94V58"/><path d="M38 94h24"/><circle cx="50" cy="36" r="26"/><path d="M50 66l-10-10M50 74l12-12"/>' },
+      'paip': { d: '<path d="M12 30h42q16 0 16 16v8"/><path d="M12 22v16"/><path d="M34 30V18M26 18h16"/><path d="M62 54h16"/>' + drop(70, 64) + drop(70, 80) },
+      'meja': { d: '<path d="M8 40h84v8H8z"/><path d="M16 48v40M84 48v40M26 48v28M74 48v28"/>' },
+      'kerusi': { d: '<path d="M32 10v80"/><path d="M32 10h30v40"/><path d="M32 28h30"/><path d="M32 50h40v40"/>' },
+      'mata': { d: '<path d="M8 50q42-40 84 0q-42 40-84 0z"/><circle cx="50" cy="50" r="14"/><circle cx="50" cy="50" r="5" fill="#000"/>' },
+      'telinga': { d: '<path d="M36 72q-4-14-4-26q0-30 22-30q22 0 22 26q0 14-12 22q-8 6-8 16q0 12-12 12q-10 0-12-8"/><path d="M46 44q0-12 10-12q10 0 10 10q0 6-6 10"/>' },
+      'jam-pasir': { d: '<path d="M26 8h48M26 92h48"/><path d="M32 8q0 26 18 42q-18 16-18 42M68 8q0 26-18 42q18 16 18 42"/><path d="M40 84q10-12 20 0z"/><path d="M44 28h12"/>' },
+      'tangan-angkat': { d: '<path d="M34 94V64l-12-16q-4-6 2-9q5-3 9 2l6 8V22q0-6 5-6t5 6v22V14q0-6 5-6t5 6v30V18q0-6 5-6t5 6v28V30q0-6 5-6t5 6v38q0 20-22 26z"/>' },
+      'botol': { d: '<path d="M42 8h16v12q8 6 8 16v52q0 4-4 4H38q-4 0-4-4V36q0-10 8-16z"/><path d="M34 50h32M34 72h32"/>' },
+      'kertas-renyuk': { d: '<path d="M20 50l10-24 22-8 22 10 6 22-8 22-20 8-24-8z"/><path d="M30 26l10 18 12-26M40 44l-20 6M40 44l10 18 24-12M50 62l-6 18M74 28l-14 12"/>' },
+      'tin': { d: '<ellipse cx="50" cy="18" rx="22" ry="7"/><path d="M28 18v64q0 7 22 7t22-7V18"/><path d="M28 36q22 8 44 0M28 64q22 8 44 0"/>' },
+      'berus-gigi': { d: '<path d="M10 76l50-34 7 10-50 34q-6 3-8-1t1-9z"/><path d="M60 42l16-11 7 10-16 11"/><path d="M64 34l-5-7M70 30l-5-7M76 26l-5-7M82 22l-5-7"/>' },
+      'sabun': { d: '<rect x="14" y="44" width="72" height="36" rx="14"/><circle cx="30" cy="30" r="7"/><circle cx="46" cy="20" r="5"/><circle cx="62" cy="30" r="6"/><circle cx="76" cy="18" r="4"/>' },
+      'gunting-kuku': { d: '<path d="M12 54h62q12 0 12-7t-12-7H12z"/><path d="M12 54q30 12 66 4"/><circle cx="76" cy="47" r="3"/><path d="M28 40l44-16"/>' },
+      'sikat': { d: '<rect x="12" y="28" width="76" height="16" rx="4"/><path d="M18 44v26M26 44v26M34 44v26M42 44v26M50 44v26M58 44v26M66 44v26M74 44v26M82 44v26"/>' },
+      'tuala': { d: '<path d="M18 14h64v72H18z"/><path d="M18 70h64M18 76h64"/><path d="M18 14q-8 0-8 8v6"/>' },
+      'tangga-bintang': { d: '<path d="M6 94h20V78h18V62h18V46h18V30h14v64z"/>' + star(84, 14, 10, 4.5, 5) },
+      'payung': { d: '<path d="M10 52q40-50 80 0q-10-8-20 0q-10-8-20 0q-10-8-20 0q-10-8-20 0z"/><path d="M50 52v32q0 8-8 8t-8-6"/><path d="M50 10V4"/>' },
+      'awan-hujan': { d: '<path d="M26 56q-14 0-14-12t14-12q2-16 20-16q14 0 18 12q16-2 18 12q2 16-14 16z"/><path d="M30 66l-4 10M48 66l-4 10M66 66l-4 10M38 82l-4 10M56 82l-4 10"/>' },
+      'katil': { d: '<path d="M8 36v54M8 64h84v26M92 64V52q0-6-6-6H40v18"/><rect x="14" y="50" width="22" height="14" rx="6"/>' },
+      'kasut': { d: '<path d="M8 74V46q0-4 4-4h14q4 14 20 16l30 6q16 4 16 14v4H8z"/><path d="M8 80h84"/><path d="M34 50l4-6M42 54l4-6"/>' },
+      'dulang': { d: '<path d="M6 68h88l-6 12H12z"/><circle cx="32" cy="54" r="13"/><path d="M58 66V42h20v24"/><path d="M58 50h20"/>' },
+      'jam-loceng': { d: '<circle cx="50" cy="54" r="34"/><path d="M50 54V32M50 54l14 8"/><path d="M18 28q0-16 16-16M82 28q0-16-16-16"/><path d="M28 86l-6 8M72 86l6 8"/>' },
+      'loceng': { d: '<path d="M50 10q-24 0-24 30v24l-8 12h64l-8-12V40q0-30-24-30z"/><path d="M42 82q8 12 16 0"/><path d="M50 4v6"/>' },
+      'mentol': { d: '<path d="M36 64q-14-10-14-26a28 28 0 0 1 56 0q0 16-14 26v10H36z"/><path d="M38 82h24M41 90h18"/><path d="M44 64l-4-22h20l-4 22"/>' },
+      'kipas': { d: '<circle cx="50" cy="40" r="32"/><circle cx="50" cy="40" r="5"/><path d="M50 35q-8-20 4-24q10 4-4 24M55 42q20 4 20 14q-10 6-20-14M45 44q-14 16-22 8q0-12 22-8"/><path d="M50 72v14M34 90h32"/>' },
+      'suis': { d: '<rect x="26" y="12" width="48" height="76" rx="6"/><rect x="40" y="30" width="20" height="40" rx="3"/><path d="M40 50h20"/>' },
+      'hadiah': { d: '<rect x="16" y="42" width="68" height="48"/><rect x="10" y="28" width="80" height="14"/><path d="M50 28v62"/><path d="M50 28q-20-20-26-6q4 8 26 6zM50 28q20-20 26-6q-4 8-26 6z"/>' },
+      'kek': { d: '<rect x="14" y="56" width="72" height="34" rx="4"/><path d="M14 66q9 8 18 0q9 8 18 0q9 8 18 0q9 8 18 0"/><path d="M32 56V40M50 56V40M68 56V40"/><path d="M32 30q-4 5 0 9q4-4 0-9zM50 30q-4 5 0 9q4-4 0-9zM68 30q-4 5 0 9q4-4 0-9z"/>' },
+      'piala': { d: '<path d="M30 10h40v22q0 22-20 22t-20-22z"/><path d="M30 16H16q0 20 16 22M70 16h14q0 20-16 22"/><path d="M50 54v14M36 68h28v8H36zM30 76h40v12H30z"/>' },
+      'pelitup': { d: '<path d="M22 36q28-10 56 0v24q-28 16-56 0z"/><path d="M22 40q-14-2-14 10t14 10M78 40q14-2 14 10t-14 10"/><path d="M30 46q20-6 40 0M30 54q20-6 40 0"/>' },
+      'bas': { d: '<rect x="8" y="18" width="84" height="60" rx="8"/><path d="M8 46h84"/><rect x="16" y="26" width="20" height="14"/><rect x="40" y="26" width="20" height="14"/><rect x="64" y="26" width="20" height="14"/><circle cx="28" cy="82" r="8"/><circle cx="72" cy="82" r="8"/><path d="M14 62h10M76 62h10"/>' },
+      'mikrofon': { d: '<rect x="38" y="6" width="24" height="46" rx="12"/><path d="M28 40q0 24 22 24t22-24"/><path d="M50 64v16M36 86h28"/>' },
+      'kunci': { d: '<circle cx="28" cy="50" r="16"/><circle cx="28" cy="50" r="6"/><path d="M44 50h46M78 50v12M88 50v10"/>' },
+      'gembok': { d: '<rect x="22" y="44" width="56" height="46" rx="6"/><path d="M34 44V32q0-18 16-18t16 18v12"/><circle cx="50" cy="62" r="5"/><path d="M50 67v10"/>' },
+      'telefon': { d: '<rect x="30" y="6" width="40" height="88" rx="8"/><path d="M30 18h40M30 78h40"/><circle cx="50" cy="86" r="3"/>' },
+      'kalendar': { d: '<rect x="12" y="18" width="76" height="72" rx="4"/><path d="M12 34h76M30 10v16M70 10v16"/><path d="M24 46h10v10H24zM45 46h10v10H45zM66 46h10v10H66zM24 66h10v10H24zM45 66h10v10H45z"/>' },
+      'bola': { d: '<circle cx="50" cy="50" r="40"/><path d="M50 32l17 12-6 20H39l-6-20z"/><path d="M50 32V10M67 44l20-6M61 64l12 16M39 64l-12 16M33 44l-20-6"/>' },
+      'baju': { d: '<path d="M34 10l-24 16 10 18 10-6v52h40V38l10 6 10-18-24-16q-6 10-16 10t-16-10z"/>' },
+      'tandas': { d: '<path d="M26 10h30v28H26z"/><path d="M16 38h66q0 28-22 32v20H38V70q-22-4-22-32z"/>' },
+      'penyapu': { d: '<path d="M72 8L46 58"/><path d="M46 58l-22 4-12 28 36-14z"/><path d="M24 66l18 12M18 78l14 8"/>' },
+      'hati': { d: '<path d="M50 86L16 52q-14-16 0-30q16-14 34 6q18-20 34-6q14 14 0 30z"/>' },
+      'bintang': { d: star(50, 52, 42, 18, 5) },
+      'perisai': { d: '<path d="M50 6l36 12v28q0 30-36 48q-36-18-36-48V18z"/><path d="M34 50l12 12 22-24"/>' },
+      'bingkai-bulat': { d: '<circle cx="50" cy="50" r="47"/>', sw: 1.2 },
       'muka-gembira': { d: face(eyes + '<path d="M30 60q20 22 40 0"/>') },
       'muka-sedih': { d: face(eyes + '<path d="M32 74q18-16 36 0"/>' + drop(68, 50)) },
       'muka-marah': { d: face(eyes + '<path d="M24 28l18 8M76 28l-18 8M34 70h32"/>') },
       'muka-takut': { d: face(eyes + '<path d="M26 28q8-6 16-2M74 28q-8-6-16-2"/><ellipse cx="50" cy="68" rx="9" ry="11"/>') },
       'muka-malu': { d: face('<path d="M29 42q6-5 12 0M59 42q6-5 12 0"/><circle cx="28" cy="58" r="7" stroke-dasharray="2 3"/><circle cx="72" cy="58" r="7" stroke-dasharray="2 3"/><path d="M42 64q8 6 16 0"/>') },
       'muka-biasa': { d: face(eyes + '<path d="M36 66h28"/>') },
-      'bunga': { vb: '0 0 40 40', d: petal(20, 20) + '<path d="M20 30q-2 6-8 8"/>' }
+      'muka-bangga': { d: face('<path d="M29 42q6-5 12 0M59 42q6-5 12 0"/><path d="M28 58q22 26 44 0z"/>') },
+      'bunga': { vb: '0 0 40 40', d: petal(20, 20) + '<path d="M20 30q-2 6-8 8"/>' },
+      'corak-bunga': { vb: '0 0 160 200', sw: 1.1, d: corakBunga },
+      'corak-geometri': { vb: '0 0 160 200', sw: 1.1, d: corakGeo },
+      'bingkai-daun': { vb: '0 0 200 140', sw: 1.2, d: bingkaiDaun }
     };
   })();
   function lkArt(id, cls) {
@@ -3226,72 +3293,100 @@
     return '<svg class="lk-art' + (cls ? ' ' + cls : '') + '" viewBox="' + (a.vb || '0 0 100 100') + '" fill="none" stroke="#000" stroke-width="' + (a.sw || 2.5) +
       '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + a.d + '</svg>';
   }
+  // 7A: huruf berongga untuk diwarnakan (alternatif adegan manusia). Teks di-escape; "/" = baris baharu (maks. 3 baris, 14 aksara).
+  function lkWord(word) {
+    var rows = String(word || '').toUpperCase().split('/').slice(0, 3).map(function (s) { return s.trim().slice(0, 14); }).filter(Boolean);
+    var n = Math.max.apply(null, rows.map(function (s) { return s.length; }).concat([1])), W = Math.max(160, n * 74), H = rows.length * 118;
+    return '<svg class="lk-art lk-word" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true" focusable="false">' + rows.map(function (s, i) {
+      return '<text x="' + W / 2 + '" y="' + (i * 118 + 100) + '" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="112" fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="round"' +
+        (s.length > 3 ? ' textLength="' + (W - 12) * s.length / n + '" lengthAdjust="spacingAndGlyphs"' : '') + '>' + esc(s) + '</text>';
+    }).join('') + '</svg>';
+  }
   function wsBlockHtml(b) {
-    var lines = function (n) { var o = ''; for (var i = 0; i < (n || 2); i++) o += '<div class="lk-line"></div>'; return o; };
+    // 7A: baris tulis berkembang mengisi ruang (min. n baris); "fixed" = n baris tepat.
+    var LN = function (n, fixed) { var k = Math.max(1, Math.min(12, Number(n) || 2)); return '<div class="lk-lines lk-n' + k + (fixed ? ' fixed' : '') + '">' + new Array((fixed ? k : 40) + 1).join('<div class="lk-line"></div>') + '</div>'; };
     var img = function (t) { return '<div class="lk-img">' + esc(t) + '</div>'; };
     var title = b.title ? '<h4>' + esc(b.title) + '</h4>' : '';
-    var sec = function (inner, cls) { return '<section class="lk-block' + (cls ? ' ' + cls : '') + '">' + title + inner + '</section>'; };
+    var pr = b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '';
+    var sent = b.sentence ? '<p class="lk-sent2">' + esc(b.sentence) + '</p>' : '';
+    var sec = function (inner, w, cls) { return '<section class="lk-block lk-t-' + String(b.type || '').toLowerCase() + ' lk-w' + w + (cls ? ' ' + cls : '') + '">' + title + inner + '</section>'; };
     var tick = '<span class="lk-tick" aria-hidden="true"></span>';
-    // Iterasi 7 — templat baharu
-    if (b.type === 'COLOUR') return sec('<div class="lk-colour">' + lkArt(b.art) + '</div>' + (b.prompt ? '<p class="lk-key">' + esc(b.prompt) + '</p>' : ''), 'lk-b-colour');
+    var sq = '<span class="lk-sq" aria-hidden="true"></span>';
+    var icon = function (it) { return it.art ? lkArt(it.art, 'lk-ico') : it.image ? img(it.image) : ''; };
+    var opts = function (list, check) {
+      var short = list.every(function (o) { return String(o).length <= 22; });
+      return '<ul class="lk-opts lk-gw' + (short ? ' grid' : '') + '">' + list.map(function (o) { return '<li>' + (check === false ? '' : sq) + '<span>' + esc(o) + '</span></li>'; }).join('') + '</ul>';
+    };
+    if (b.type === 'COLOUR') {
+      var pic = b.word ? '<div class="lk-fit">' + lkWord(b.word) + '</div>'
+        : b.items ? '<div class="lk-cgrid' + (b.items.length > 4 ? ' c3' : '') + '">' + b.items.map(function (it) { return '<div class="lk-ccell"><div class="lk-fit">' + lkArt(it.art) + '</div>' + (it.label ? '<div class="lk-clab">' + esc(it.label) + '</div>' : '') + '</div>'; }).join('') + '</div>'
+          : '<div class="lk-fit">' + lkArt(b.art) + '</div>';
+      return sec(pr + '<div class="lk-colour">' + pic + '</div>' + (b.hint ? '<p class="lk-key">' + esc(b.hint) + '</p>' : '') + sent + (b.lines ? LN(b.lines, true) : ''), 4);
+    }
     if (b.type === 'CHECKLIST') {
       var cols = b.columns || ['Perkara', 'Ya', 'Belum'];
-      return sec((b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '') + '<table class="lk-tbl lk-chk"><thead><tr>' + cols.map(function (c, i) { return '<th' + (i ? ' class="c"' : '') + '>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
-        (b.items || []).map(function (it) { return '<tr><td><div class="lk-chk-l">' + (it.art ? lkArt(it.art, 'lk-ico') : '') + '<span>' + esc(it.label || '') + '</span></div></td>' + cols.slice(1).map(function () { return '<td class="c">' + tick + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>');
+      return sec(pr + '<div class="lk-gw"><table class="lk-tbl lk-chk"><thead><tr>' + cols.map(function (c, i) { return '<th' + (i ? ' class="c"' : '') + '>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        (b.items || []).map(function (it) { return '<tr><td><div class="lk-chk-l">' + (it.art ? lkArt(it.art, 'lk-ico') : '') + '<span>' + esc(it.label || '') + '</span></div></td>' + cols.slice(1).map(function () { return '<td class="c">' + tick + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
+        sent + (b.lines ? LN(b.lines, true) : ''), 2);
     }
     if (b.type === 'MATCH' && b.options && b.items) {
-      return sec((b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '') + '<div class="lk-match"><div class="lk-match-col">' +
-        b.items.map(function (it) { return '<div class="lk-match-l">' + (it.art ? lkArt(it.art, 'lk-ico') : it.image ? img(it.image) : '') + (it.label ? '<span>' + esc(it.label) + '</span>' : '') + '<span class="lk-dot"></span></div>'; }).join('') +
-        '</div><div class="lk-match-col">' + b.options.map(function (o) { return '<div class="lk-match-r"><span class="lk-dot"></span><span class="lk-bubble">' + esc(o) + '</span></div>'; }).join('') + '</div></div>');
+      return sec(pr + '<div class="lk-match lk-gw"><div class="lk-match-col">' +
+        b.items.map(function (it) { return '<div class="lk-match-l">' + icon(it) + (it.label ? '<span>' + esc(it.label) + '</span>' : '') + '<span class="lk-dot"></span></div>'; }).join('') +
+        '</div><div class="lk-match-col">' + b.options.map(function (o) { return '<div class="lk-match-r"><span class="lk-dot"></span><span class="lk-bubble">' + esc(o) + '</span></div>'; }).join('') + '</div></div>' +
+        sent + (b.lines ? LN(b.lines, true) : ''), 2);
     }
     if (b.type === 'FILL_BLANK') {
-      return sec((b.options ? '<div class="lk-bank">' + (b.prompt ? '<div class="small">' + esc(b.prompt) + '</div>' : '') + b.options.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</div>' : '') +
-        '<ol class="lk-fill">' + (b.items || []).map(function (it) { return '<li>' + esc(it.label || '') + '</li>'; }).join('') + '</ol>');
+      return sec((b.options ? '<div class="lk-bank">' + (b.prompt ? '<div class="lk-bank-h">' + esc(b.prompt) + '</div>' : '') + b.options.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</div>' : pr) +
+        '<ol class="lk-fill lk-gw">' + (b.items || []).map(function (it) { return '<li>' + (it.art ? lkArt(it.art, 'lk-ico') : '') + '<span>' + esc(it.label || '') + '</span></li>'; }).join('') + '</ol>' +
+        (b.followup ? '<p class="lk-fu">' + esc(b.followup) + '</p>' : '') + (b.lines ? LN(b.lines) : ''), 2);
     }
     if (b.type === 'CARD') {
-      var corner = function (p) { return '<span class="lk-corner ' + p + '">' + lkArt(b.art === 'bingkai-bunga' ? 'bunga' : b.art) + '</span>'; };
+      var corner = function (p) { return '<span class="lk-corner ' + p + '">' + lkArt(b.art === 'bingkai-bunga' || !LK_ART[b.art] ? 'bunga' : b.art) + '</span>'; };
       return sec('<div class="lk-cut"><span class="lk-scis" aria-hidden="true">✂</span><div class="lk-card">' + corner('tl') + corner('tr') + corner('bl') + corner('br') +
         (b.prompt ? '<div class="lk-card-h">' + esc(b.prompt) + '</div>' : '') + (b.box ? '<div class="lk-card-f">' + esc(b.box) + ' <span class="lk-fillin"></span></div>' : '') +
-        (b.sentence ? '<div class="lk-card-f">' + esc(b.sentence) + '</div>' : '') + (b.lines ? lines(b.lines) : '') +
-        (b.hint ? '<div class="lk-card-f lk-card-from">' + esc(b.hint) + ' <span class="lk-fillin"></span></div>' : '') + '</div></div>', 'lk-b-card');
+        (b.sentence ? '<div class="lk-card-f">' + esc(b.sentence) + '</div>' : '') + LN(b.lines || 2) +
+        (b.hint ? '<div class="lk-card-f lk-card-from">' + esc(b.hint) + ' <span class="lk-fillin"></span></div>' : '') + '</div></div>', 3, 'lk-b-card');
     }
     if (b.type === 'EMOTION_CARD' && b.items && b.items.some(function (it) { return it.art; })) {
-      return sec((b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '') + '<div class="lk-faces">' + b.items.map(function (it) { return '<div class="lk-face">' + lkArt(it.art) + '<div>' + esc(it.label || '') + '</div></div>'; }).join('') + '</div>');
+      return sec(pr + '<div class="lk-faces">' + b.items.map(function (it) { return '<div class="lk-face">' + lkArt(it.art) + '<div>' + esc(it.label || '') + '</div></div>'; }).join('') + '</div>' +
+        sent + (b.lines ? LN(b.lines, true) : ''), 0);
     }
-    if (b.type === 'DRAW' && (b.art || b.sentence)) {
-      return sec((b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '') + (b.art ? '<div class="lk-drawart">' + lkArt(b.art) + '</div>' : '<div class="lk-box lk-drawbox"></div>') +
-        (b.sentence ? '<p class="lk-sent2">' + esc(b.sentence) + '</p>' : '') + (b.lines && !b.sentence ? lines(b.lines) : ''));
+    if (b.type === 'DRAW') {
+      return sec(pr + (b.art ? '<div class="lk-fit lk-drawart">' + lkArt(b.art) + '</div>' : '<div class="lk-drawbox"></div>') + sent + (b.lines ? LN(b.lines, true) : ''), 3);
     }
-    var h = title + (b.prompt ? '<p>' + esc(b.prompt) + '</p>' : '');
     var items = (b.items || []).map(function (it) {
-      return '<div class="lk-item">' + (it.art ? lkArt(it.art, 'lk-ico') : it.image ? img(it.image) : '') + (it.label ? '<div>' + esc(it.label) + '</div>' : '') + (it.hint ? '<div class="small">' + esc(it.hint) + '</div>' : '') + (it.lines ? lines(it.lines) : '') + '</div>';
+      return '<div class="lk-item">' + icon(it) + (it.label ? '<div>' + esc(it.label) + '</div>' : '') + (it.hint ? '<div class="small">' + esc(it.hint) + '</div>' : '') + (it.lines ? LN(it.lines) : '') + '</div>';
     }).join('');
-    var body = '';
-    if (b.type === 'TABLE' && b.columns) body = '<table class="lk-tbl"><thead><tr>' + b.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
-      (b.rows || ['', '', '']).map(function (rw) { return '<tr>' + b.columns.map(function (c, i) { return '<td>' + (i === 0 ? esc(rw) : '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
-    else if (b.options) body = '<ul class="lk-opts">' + b.options.map(function (o) { return '<li>' + (b.check === false ? '' : '☐ ') + esc(o) + '</li>'; }).join('') + '</ul>';
-    else if (b.rows) body = '<ul class="lk-opts">' + b.rows.map(function (o) { return '<li>' + esc(o) + '</li>'; }).join('') + '</ul>';
-    if (b.sentence) body += '<p class="lk-sent">' + esc(b.sentence) + '</p>';
+    var itemLines = (b.items || []).some(function (it) { return it.lines; });
+    var body = '', w = 0;
+    if (b.type === 'TABLE' && b.columns) { w = 1; body = '<div class="lk-gw"><table class="lk-tbl"><thead><tr>' + b.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      (b.rows || ['', '', '']).map(function (rw) { return '<tr>' + b.columns.map(function (c, i) { return '<td>' + (i === 0 ? esc(rw) : '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>'; }
+    else if (b.options) { w = 1; body = opts(b.options, b.check); }
+    else if (b.rows) { w = 1; body = opts(b.rows, false); }
+    body += sent;
     if (b.box) body += '<div class="lk-box">' + esc(b.box) + '</div>';
-    if (items) body = '<div class="lk-items">' + items + '</div>' + body;
-    if (b.followup) body += '<p class="small"><i>' + esc(b.followup) + '</i></p>'; // Iterasi 7: soalan susulan sebelum baris jawapan
-    if (b.lines && !b.items) body += lines(b.lines);
-    return '<section class="lk-block lk-t-' + String(b.type || '').toLowerCase() + '">' + h + body + '</section>'; // Iterasi 7: kelas jenis blok
+    if (items) { body = '<div class="lk-items' + (itemLines ? ' lk-gw stack' : '') + '">' + items + '</div>' + body; if (itemLines) w = 3; }
+    if (b.followup) body += '<p class="lk-fu">' + esc(b.followup) + '</p>'; // Iterasi 7: soalan susulan sebelum baris jawapan
+    if (b.lines && !b.items) { body += LN(b.lines); w = Math.max(w, 2); }
+    return sec(pr + body, w);
   }
-  function wsSheetHtml(it, school) {
+  // 7A: kod lembaran kekal dalaman (tidak dicetak/dipaparkan kepada guru); kaki "Kandungan KARIS · bukan bahan terbitan KPM" ikut pilihan guru (lalai: papar).
+  // Helaian = kawasan cetak A4 (jidar 15 mm); blok berkembang mengisi halaman (CSS .lk-sheet/.lk-w*).
+  function wsSheetHtml(it, school, showFoot) {
     var big = it.level === 'SR' && Number(it.grade) <= 2; // Iterasi 7: Tahun 1–2 — fon besar, ruang luas
-    return '<div class="lk-sheet' + (big ? ' lk-big' : '') + '">' + (school ? '<div class="lk-school">' + escI(school) + '</div>' : '') + '<div class="lk-head"><b>' + escI(it.title) + '</b><span>' + escI(it.code) + '</span></div>' +
-      '<div class="lk-name">Nama: ______________________ &nbsp; Kelas: __________ &nbsp; Tarikh: __________</div>' +
+    var foot = it.src === 'KARIS_CONTENT' && showFoot !== false;
+    return '<div class="lk-sheet' + (big ? ' lk-big' : '') + '">' + (school ? '<div class="lk-school">' + escI(school) + '</div>' : '') + '<div class="lk-head"><b>' + escI(it.title) + '</b></div>' +
+      '<div class="lk-name"><span>Nama: <i></i></span><span>Kelas: <i></i></span><span>Tarikh: <i></i></span></div>' +
       (it.studentInstructions ? '<p class="lk-ins"><b>Arahan:</b> ' + escI(it.studentInstructions) + '</p>' : '') +
-      (it.contentBlocks || []).map(wsBlockHtml).join('') +
-      '<div class="lk-foot">' + (it.src === 'KARIS_CONTENT' ? 'Kandungan KARIS · bukan bahan terbitan KPM · ' : '') + 'Tiada markah atau skor.</div></div>';
+      '<div class="lk-body">' + (it.contentBlocks || []).map(wsBlockHtml).join('') + '</div>' +
+      (foot ? '<div class="lk-foot">Kandungan KARIS · bukan bahan terbitan KPM</div>' : '') + '</div>';
   }
   PAGES['bank-lk-butiran'] = function () {
     var q = BK.sel; if (!q) return go('bank-lembaran-kerja');
     call('bank.ws.get', { year: q.year || yearSel(), id: q.id }).then(function (r) {
       if (!r.ok) return r.code === 'ENTITLEMENT' ? lockedPage({ label: 'Bank Lembaran Kerja' }, r) : errorBox(r);
       var it = r.item, own = it.src === 'TEACHER_CREATED';
-      $('#pagetitle').textContent = 'Bank Lembaran Kerja — ' + it.code;
+      $('#pagetitle').textContent = 'Bank Lembaran Kerja — ' + it.title;
       var more = [], wmain = '';
       if (it.kind === 'STRUCTURED' && r.canPrint) wmain = '<button class="btn primary sm" id="wd-print">Cetak A4</button>';
       else if (it.hasFile) wmain = '<button class="btn primary sm" id="wd-file">Muat turun fail</button>';
@@ -3307,9 +3402,11 @@
         (it.copiedFromLabel ? kv('Disalin daripada', esc(tlabel(it.copiedFromLabel))) : '') +
         (it.hasFile ? kv('Fail', esc((it.fileName || it.code) + ' · ' + (it.fileMime === 'application/pdf' ? 'PDF' : it.fileMime === 'image/png' ? 'PNG' : 'JPG') + ' · ' + Math.round(it.fileBytes / 1024) + ' KB')) : '') + '</div>'; // 6C-D3: tiada nota sumber (positionNote/licenseNote) kepada guru
       content('<div class="noprint bf-back"><button type="button" class="linkbtn backlink" id="wd-back">← Bank Lembaran Kerja</button></div>' +
-        '<div class="section"><div class="bk-top">' + srcBadge(it) + stLabel(it) + '<span class="small muted">' + esc(it.code) + ' · ' + (it.kind === 'FILE' ? 'Fail' : 'Berstruktur') + '</span><span class="flex1"></span><span class="bk-acts noprint">' + acts + '</span></div>' +
+        '<div class="section"><div class="bk-top">' + srcBadge(it) + stLabel(it) + '<span class="small muted">' + (it.kind === 'FILE' ? 'Fail' : 'Berstruktur') + '</span><span class="flex1"></span><span class="bk-acts noprint">' + acts + '</span></div>' +
         '<div class="bk-h"><h2>' + esc(it.title) + '</h2>' + favBtn('wd-fav', r.fav) + '</div>' + guide + '</div>' +
-        (it.kind === 'STRUCTURED' ? '<div class="section lk-preview"><h3>Pratonton A4</h3><div class="scroll-frame" tabindex="0" role="region" aria-label="Pratonton A4">' + wsSheetHtml(it) + '</div></div>' : '') +
+        (it.kind === 'STRUCTURED' ? '<div class="section lk-preview"><div class="bk-top"><h3>Pratonton A4</h3><span class="flex1"></span>' +
+          (it.src === 'KARIS_CONTENT' ? '<label class="toggle noprint"><input type="checkbox" id="wd-foot"' + (WS_FOOT ? ' checked' : '') + '> Papar kaki cetakan</label>' : '') +
+          '</div><div class="scroll-frame" tabindex="0" role="region" aria-label="Pratonton A4" id="wd-sheet">' + wsSheetHtml(it, '', WS_FOOT) + '</div></div>' : '') +
         (it.hasFile && /^image\//.test(it.fileMime) ? '<div class="section"><h3>Pratonton</h3><div id="wd-img" class="proof"><div class="spinner"></div></div></div>' : ''));
       $('#wd-back').onclick = function () { go('bank-lembaran-kerja'); };
       $('#wd-fav').onclick = function () { bkFav('WS', it.id, $('#wd-fav')); };
@@ -3322,7 +3419,8 @@
         });
       };
       if ($('#wd-cty')) $('#wd-cty').onclick = function () { bkCopyToYear('WS', it, r.year); };
-      if ($('#wd-print')) $('#wd-print').onclick = function () { printWorksheet(it); };
+      if ($('#wd-foot')) $('#wd-foot').onchange = function () { WS_FOOT = this.checked; $('#wd-sheet').innerHTML = wsSheetHtml(it, '', WS_FOOT); };
+      if ($('#wd-print')) $('#wd-print').onclick = function () { printWorksheet(it, WS_FOOT); };
       var fileBlob = function () {
         return call('bank.ws.file', { year: r.year, id: it.id }).then(function (f) {
           if (!f.ok) { toast(f.message || 'Fail tidak dapat dibuka.'); return null; }
@@ -3336,10 +3434,11 @@
       if ($('#wd-img')) fileBlob().then(function (x) { if (x && $('#wd-img')) $('#wd-img').innerHTML = '<img alt="Pratonton lembaran kerja" src="' + URL.createObjectURL(x.blob) + '">'; });
     });
   };
-  function printWorksheet(it) {
+  var WS_FOOT = true; // pilihan "Papar kaki cetakan" (memori sahaja; lalai ditanda)
+  function printWorksheet(it, showFoot) {
     var root = $('#print-root');
     if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
-    root.innerHTML = '<div class="lk-doc">' + wsSheetHtml(it, (S.me && S.me.schoolName) || '') + '</div>';
+    root.innerHTML = '<div class="lk-doc">' + wsSheetHtml(it, (S.me && S.me.schoolName) || '', showFoot) + '</div>';
     document.body.classList.add('printing', 'printing-lk');
     var done = function () { document.body.classList.remove('printing', 'printing-lk'); window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
@@ -3373,13 +3472,13 @@
       };
       var blockEd = function (b, i) {
         var o = '<fieldset class="bk-fs lk-ed"><legend class="small">Blok ' + (i + 1) + ' · ' + esc(b.type) + '</legend>';
-        ['title', 'prompt', 'sentence', 'box', 'followup', 'hint'].forEach(function (k) { if (b[k] !== undefined) o += txt(i + '.' + k, b[k], k === 'title' ? 'Tajuk' : k === 'prompt' ? 'Arahan' : k === 'sentence' ? 'Ayat' : k === 'box' ? 'Kotak' : k === 'followup' ? 'Susulan' : 'Petunjuk', k !== 'title'); });
+        ['title', 'prompt', 'sentence', 'box', 'followup', 'hint', 'word'].forEach(function (k) { if (b[k] !== undefined) o += txt(i + '.' + k, b[k], k === 'title' ? 'Tajuk' : k === 'prompt' ? 'Arahan' : k === 'sentence' ? 'Ayat' : k === 'box' ? 'Kotak' : k === 'followup' ? 'Susulan' : k === 'word' ? 'Perkataan (huruf berongga; / = baris baharu)' : 'Petunjuk', k !== 'title' && k !== 'word'); });
         ['options', 'rows', 'columns'].forEach(function (k) { (b[k] || []).forEach(function (x, j) { o += txt(i + '.' + k + '.' + j, x, (k === 'columns' ? 'Lajur ' : k === 'rows' ? 'Baris ' : 'Pilihan ') + (j + 1)); }); });
-        (b.items || []).forEach(function (it, j) { Object.keys(it).forEach(function (k) { if (typeof it[k] === 'string') o += txt(i + '.items.' + j + '.' + k, it[k], 'Item ' + (j + 1) + (k === 'image' ? ' (kotak gambar)' : k === 'hint' ? ' (petunjuk)' : '')); }); });
+        (b.items || []).forEach(function (it, j) { Object.keys(it).forEach(function (k) { if (typeof it[k] === 'string' && k !== 'art') o += txt(i + '.items.' + j + '.' + k, it[k], 'Item ' + (j + 1) + (k === 'image' ? ' (kotak gambar)' : k === 'hint' ? ' (petunjuk)' : '')); }); });
         return o + '</fieldset>';
       };
       content('<div class="section"><form id="bwf" novalidate><div class="form-alert hidden" role="alert"></div>' +
-        (e.mode === 'copy' ? '<p class="small muted">Salinan daripada <b>' + esc(s.srcLabel + ' · ' + s.code) + '</b>. Teks blok boleh disunting; blok tidak boleh ditambah atau dibuang (editor blok penuh: fasa kemudian).</p>' : '') +
+        (e.mode === 'copy' ? '<p class="small muted">Salinan daripada <b>' + esc(s.srcLabel + ' · ' + s.title) + '</b>. Teks blok boleh disunting; blok tidak boleh ditambah atau dibuang (editor blok penuh: fasa kemudian).</p>' : '') +
         field({ name: 'title', label: 'Tajuk', value: e.mode === 'copy' ? s.title + ' (salinan)' : s.title || '', required: true, extra: ' maxlength="150"' }) +
         '<div class="field"><label for="f-practice">Kod amalan</label>' + practiceSelect(F, sameLevel ? s.practice || '' : '') + '<div class="error" id="f-practice-err"></div></div>' +
         '<div class="field"><label for="f-activityId">Aktiviti berkaitan (pilihan)</label><select id="f-activityId" name="activityId"><option value="">—</option></select><div class="error" id="f-activityId-err"></div></div>' +
