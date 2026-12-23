@@ -3054,7 +3054,7 @@
         kv('Pendekatan', escI(x.approachText || A[it.approach] || '')) + kv('Kumpulan', escI(x.groupingText || '')) + kv('Boleh disesuaikan', escI(it.adaptableGrades)) +
         kv('Catatan Aktiviti (cadangan borang)', escI(it.activityNote)) : '') +
       (it.copiedFromLabel ? kv('Disalin daripada', escI(sa ? it.copiedFromLabel : tlabel(it.copiedFromLabel))) : '') +
-      (r.related && r.related.length ? kv('Lembaran kerja berkaitan', r.related.map(function (w) { return '<button class="linkbtn" data-ws="' + escI(w.id) + '">' + escI(w.code + ' — ' + w.title) + '</button>'; }).join('<br>')) : '') +
+      (r.related && r.related.length ? kv('Lembaran kerja berkaitan', r.related.map(function (w) { return '<button class="linkbtn" data-ws="' + escI(w.id) + '">' + escI(w.title) + '</button>'; }).join('<br>')) : '') +
       '</div>' +
       (sa && r.officialNote ? '<p class="small muted bk-src">' + escI(r.officialNote) + '. Teks dipaparkan seperti dalam modul.</p>' : '') +
       (r.positionNote ? '<p class="small muted bk-src">' + escI(r.positionNote) + '</p>' : '');
@@ -3431,7 +3431,7 @@
       };
       if ($('#wd-cty')) $('#wd-cty').onclick = function () { bkCopyToYear('WS', it, r.year); };
       if ($('#wd-foot')) $('#wd-foot').onchange = function () { WS_FOOT = this.checked; $('#wd-sheet').innerHTML = wsSheetHtml(it, '', WS_FOOT); };
-      if ($('#wd-print')) $('#wd-print').onclick = function () { printWorksheet(it, WS_FOOT); };
+      if ($('#wd-print')) $('#wd-print').onclick = function () { printWorksheet(it, WS_FOOT, r.schoolName); };
       var fileBlob = function () {
         return call('bank.ws.file', { year: r.year, id: it.id }).then(function (f) {
           if (!f.ok) { toast(f.message || 'Fail tidak dapat dibuka.'); return null; }
@@ -3446,10 +3446,10 @@
     });
   };
   var WS_FOOT = true; // pilihan "Papar kaki cetakan" (memori sahaja; lalai ditanda)
-  function printWorksheet(it, showFoot) {
+  function printWorksheet(it, showFoot, school) {
     var root = $('#print-root');
     if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
-    root.innerHTML = '<div class="lk-doc">' + wsSheetHtml(it, (S.me && S.me.schoolName) || '', showFoot) + '</div>';
+    root.innerHTML = '<div class="lk-doc">' + wsSheetHtml(it, school || '', showFoot) + '</div>';
     document.body.classList.add('printing', 'printing-lk');
     var done = function () { document.body.classList.remove('printing', 'printing-lk'); window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
