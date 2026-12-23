@@ -617,19 +617,44 @@ table.rt-grid tr.mend td, table.rt-grid tr.mend th { border-bottom: 2px solid #C
   table.ui-t .p3 { display: none; }
   .scroll-hint { display: block; }
 }
-/* Mudah alih < 768: setiap baris menjadi kad */
+/* Mudah alih < 768: senarai baris padat (23 Dis 2026): baris 1 tajuk, baris 2 maklumat ringkas; garis pemisah halus, bukan kad */
+.m-cell { display: none; }
 @media screen and (max-width: 767px) {
   table.ui-t, table.ui-t tbody { display: block; }
   table.ui-t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  table.ui-t tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; border: 1px solid var(--line); border-radius: 14px; padding: 12px 8px 10px 14px; margin-bottom: 10px; background: #fff; }
-  table.ui-t td { display: block; border: 0; padding: 2px 0; grid-column: 1; }
-  table.ui-t td.c-title { font-weight: 600; padding-top: 6px; }
-  table.ui-t td.c-act { grid-column: 2; grid-row: 1 / span 3; align-self: start; width: auto; padding: 0; }
-  table.ui-t td.p2, table.ui-t td.p3 { display: none; }
-  table.ui-t td.num { text-align: left; }
-  table.ui-t td[data-l]:not(.no-l)::before { content: attr(data-l) ': '; color: var(--slate); font-size: .8rem; }
-  table.ui-t td[data-l] .c-main, table.ui-t td[data-l] .c-sub { display: inline; }
-  table.ui-t td[data-l] .c-sub::before { content: ' · '; }
+  table.ui-t tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--line); }
+  table.ui-t tbody tr:last-child { border-bottom: 0; }
+  table.ui-t td { display: none; border: 0; }
+  table.ui-t td.m-cell { display: block; grid-column: 1; padding: 0; min-width: 0; }
+  table.ui-t td.c-act { display: block; grid-column: 2; grid-row: 1; width: auto; padding: 0; }
+  .m-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 56px; padding: 9px 2px; margin: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; }
+  button.m-row { cursor: pointer; }
+  button.m-row:focus-visible { outline: 2px solid var(--purple); outline-offset: -2px; border-radius: 8px; }
+  .m-tx { flex: 1 1 auto; min-width: 0; display: block; }
+  .m-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-weight: 600; font-size: .95rem; line-height: 1.3; overflow-wrap: anywhere; }
+  .m-s { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: .8rem; line-height: 1.35; color: var(--slate); min-width: 0; }
+  .m-s:empty { display: none; }
+  .m-x { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-x .clamp2, .m-x .clamp3 { display: inline; }
+  .m-s .badge { flex: none; font-size: .7rem; padding: 1px 8px; }
+  .m-star { flex: none; color: var(--warn); font-size: .9rem; line-height: 1; }
+  .m-chev { flex: none; width: 8px; height: 8px; margin: 0 6px 0 2px; border-right: 2px solid var(--slate); border-bottom: 2px solid var(--slate); transform: rotate(-45deg); }
+  [data-m-exp] .m-chev { transform: rotate(45deg); margin-top: -4px; }
+  [data-m-exp][aria-expanded=true] .m-chev { transform: rotate(-135deg); margin-top: 4px; }
+  table.ui-t tr.m-open td:not(.m-cell):not(.c-act) { display: block; grid-column: 1 / -1; padding: 3px 2px; font-size: .88rem; text-align: left; overflow-wrap: anywhere; }
+  table.ui-t tr.m-open td:last-of-type { padding-bottom: 12px; }
+  table.ui-t tr.m-open td[data-l]::before { content: attr(data-l) ': '; color: var(--slate); font-size: .8rem; }
+  table.ui-t tr.m-open td .c-main, table.ui-t tr.m-open td .c-sub { display: inline; }
+  table.ui-t tr.m-open td .c-sub::before { content: ' \00b7 '; }
+  table.ui-t tr.m-open td .m-t { -webkit-line-clamp: none; line-clamp: none; }
+  /* Bank: carian dan penapis dalam satu baris */
+  .bk-head { padding: 10px 12px; margin-bottom: 10px; }
+  .bk-head .toolbar { margin: 0; gap: 8px; }
+  .bk-head #bk-q { flex: 1 1 0; min-width: 0; }
+  .bk-head .bk-brk { flex-basis: 100%; height: 0; }
+  .bk-head .bk-n { flex: 1; font-size: .8rem; color: var(--slate); }
+  .bk-head .bk-unrev { margin: 8px 0 0; }
+  .bk-main > .ui-table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px 12px; }
   .fbar-main { flex-basis: 100%; }
   .pager { justify-content: stretch; } .pager-btns { width: 100%; } .pager-btns .btn { flex: 1; }
 }
@@ -722,7 +747,6 @@ table.rt-grid tr.mend td, table.rt-grid tr.mend th { border-bottom: 2px solid #C
 .dm-grid th, .dm-grid td { border: 1px solid var(--line); padding: 4px 6px; text-align: center; white-space: nowrap; }
 .dm-grid th[scope=row] { text-align: left; }
 .dm-grid .cur { background: var(--soft, #eef4ff); }
-.sc-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 @page rb { size: A4 portrait; margin: 16mm; }
 @media print {
   body.printing-rb .rb-doc { page: rb; font-family: var(--font); color: #000; font-size: 10pt; }
@@ -910,3 +934,22 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .lk-sheet.lk-big .lk-match { gap: 3mm 22mm; }
 .lk-sheet.lk-big .lk-face .lk-art { width: 32mm; }
 .lk-sheet.lk-big .lk-opts.grid { grid-template-columns: repeat(auto-fill, minmax(50mm, 1fr)); }
+
+/* ---------- 23 Dis 2026: kemas UI sebelum 7B ---------- */
+/* C2: ikon dan teks tajuk sejajar di tengah, jarak 8 px (semua tajuk kad/seksyen guru dan SA) */
+h2:has(> svg.ic), h3:has(> svg.ic) { display: flex; align-items: center; gap: 8px; }
+.section h2 > svg.ic, .section h3 > svg.ic { color: var(--purple); }
+/* C1: pintasan dashboard — baris seragam lebar penuh (ikon + label + ›) */
+.sc-list { list-style: none; margin: 0; padding: 0; }
+.sc-list li + li { border-top: 1px solid var(--line); }
+.sc-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 4px; border: 0; background: none; font: inherit; font-weight: 500; color: var(--ink); text-align: left; cursor: pointer; }
+.sc-row span { flex: 1; min-width: 0; }
+.sc-row .ic { color: var(--purple); }
+.sc-row::after { content: ''; flex: none; width: 8px; height: 8px; margin-right: 6px; border-right: 2px solid var(--slate); border-bottom: 2px solid var(--slate); transform: rotate(-45deg); }
+.sc-row:hover { background: #FBFAFF; }
+.sc-row:focus-visible { outline: 2px solid var(--purple); outline-offset: -2px; border-radius: 8px; }
+/* Pra-7B: tetapan Pengurusan Kandungan dilipat; tab SA sebaris pada telefon; pautan draf dua baris rata kiri */
+.sab-set > summary { cursor: pointer; min-height: 28px; display: list-item; }
+.sab-set[open] > summary { margin-bottom: 10px; }
+.pc-row .linkbtn { text-align: left; }
+@media screen and (max-width: 767px) { .sab-set { padding-top: 10px; padding-bottom: 10px; } .page-tabs { flex-wrap: nowrap; overflow-x: auto; } .page-tabs .tab { flex: 0 0 auto; } }

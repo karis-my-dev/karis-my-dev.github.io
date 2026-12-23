@@ -92,13 +92,30 @@
   function empty(text, actionHtml) { return '<div class="ui-empty" role="status"><p>' + esc(text || 'Tiada rekod.') + '</p>' + (actionHtml || '') + '</div>'; }
   function error(msg) { return '<div class="ui-error alert err" role="alert"><p>' + esc(msg || 'Ralat.') + '</p><button type="button" class="btn sm" data-ui-retry>Cuba lagi</button></div>'; }
 
-  // ------------------------------------------------------------ Jadual (desktop penuh · tablet padat · mudah alih kad)
+  // ------------------------------------------------------------ Jadual (desktop penuh · tablet padat · mudah alih senarai baris padat)
   var TABLES = {}, tseq = 0;
   /**
    * spec: { cols: [{ label, html(row,i), prio: 1|2|3, cls, w: 5|8|10|12|15|20|25|30|35|40 (% lebar) }], rows, empty, primary(row,i), actions(row,i) → [{label, run, risky, confirm}],
    *         label(row) → nama untuk aria-label, cls, caption }
-   * Lajur pertama = tajuk kad. prio 1 kekal pada kad; prio 2 disembunyikan pada mudah alih; prio 3 disembunyikan < 1024 px.
+   * prio 3 disembunyikan < 1024 px. Mudah alih (< 768 px): senarai baris padat — baris 1 tajuk, baris 2 maklumat ringkas.
+   *  spec.mob(row,i) → { t: html tajuk, s: [html ringkas], b: html lencana }; lalai: lajur pertama + lajur prio 1.
+   *  Dengan primary: ketik baris membuka item (›). Tanpa primary: ketik baris mengembangkan semua lajur (▾) jika ada maklumat lain.
    */
+  function mobAuto(cols, r, i) {
+    var o = { t: cols[0].html(r, i), s: [], b: '' };
+    cols.slice(1).forEach(function (c) {
+      if ((c.prio || 1) > 1) return;
+      var h = c.html(r, i); if (!h || /^<span class="muted">—<\/span>$/.test(h)) return;
+      if (/^<span class="badge/.test(h)) o.b += h; else o.s.push(c.num ? esc(c.label) + ' ' + h : h);
+    });
+    return o;
+  }
+  function mobCell(spec, r, i) {
+    var m = spec.mob ? spec.mob(r, i) : mobAuto(spec.cols, r, i), exp = !spec.primary && spec.cols.length > 2;
+    var inner = '<span class="m-tx"><span class="m-t">' + m.t + '</span><span class="m-s">' + (m.s && m.s.filter(Boolean).length ? '<span class="m-x">' + m.s.filter(Boolean).join(' · ') + '</span>' : '') + (m.b || '') + '</span></span>';
+    if (!spec.primary && !exp) return '<td class="m-cell"><span class="m-row">' + inner + '</span></td>';
+    return '<td class="m-cell"><button type="button" class="m-row" ' + (exp ? 'data-m-exp aria-expanded="false"' : 'data-m-open') + '>' + inner + '<span class="m-chev" aria-hidden="true"></span></button></td>';
+  }
   function table(spec) {
     var id = 'uit' + (++tseq); TABLES[id] = spec; gc();
     var hasAct = !!spec.actions;
@@ -109,8 +126,8 @@
     var body = rows.map(function (r, i) {
       var acts = hasAct ? spec.actions(r, i).filter(Boolean) : [];
       var nm = spec.label ? spec.label(r) : '';
-      return '<tr data-ui-t="' + id + '" data-ui-i="' + i + '"' + (spec.primary ? ' class="ui-click"' : '') + '>' +
-        cols.map(function (c, j) { return '<td class="' + colCls(c, j) + '"' + (j ? ' data-l="' + esc(c.label) + '"' : '') + '>' + c.html(r, i) + '</td>'; }).join('') +
+      return '<tr data-ui-t="' + id + '" data-ui-i="' + i + '"' + (spec.primary ? ' class="ui-click"' : '') + '>' + mobCell(spec, r, i) +
+        cols.map(function (c, j) { return '<td class="' + colCls(c, j) + '"' + ' data-l="' + esc(c.label) + '">' + c.html(r, i) + '</td>'; }).join('') +
         (hasAct ? '<td class="c-act">' + (acts.length ? menuBtnHtml(nm) : '') + '</td>' : '') + '</tr>';
     }).join('');
     return '<div class="ui-table-wrap"><table class="ui-t ' + (spec.cls || '') + '">' + (spec.caption ? '<caption class="sr-only">' + esc(spec.caption) + '</caption>' : '') + head + '<tbody>' + body + '</tbody></table></div>';
@@ -231,6 +248,13 @@
       return;
     }
     if (menuEl && !e.target.closest('.rowmenu')) closeMenu(false);
+    var mr = e.target.closest('[data-m-open], [data-m-exp]');
+    if (mr) {
+      var z = rowOf(mr); if (!z) return;
+      if (mr.hasAttribute('data-m-open')) z.spec.primary(z.row, z.i);
+      else mr.setAttribute('aria-expanded', z.tr.classList.toggle('m-open') ? 'true' : 'false');
+      return;
+    }
     var tr = e.target.closest('tr.ui-click');
     if (tr && !e.target.closest('a, button, input, select, textarea, label, summary')) { var y = rowOf(tr); if (y && y.spec.primary) y.spec.primary(y.row, y.i); }
   });
