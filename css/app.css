@@ -2,6 +2,8 @@
    Fon dihos sendiri (SIL OFL 1.1; lihat fonts/), subset latin, woff2. Tiada Google Fonts (keputusan pemilik 16 Dis 2026). */
 @font-face { font-family: 'Inter'; font-style: normal; font-weight: 400 600; font-display: swap; src: url(../fonts/inter-latin.woff2) format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* 8A.2: huruf berongga lembaran kerja (berat 900 daripada fail Inter yang sama) */
+@font-face { font-family: 'Inter Tebal'; font-style: normal; font-weight: 900; font-display: swap; src: url(../fonts/inter-latin.woff2) format('woff2'); unicode-range: U+0020-005A; }
 @font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 600 700; font-display: swap; src: url(../fonts/plus-jakarta-sans-latin.woff2) format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root {
@@ -415,19 +417,6 @@ table.rt-grid tr.mend td, table.rt-grid tr.mend th { border-bottom: 2px solid #C
   body.printing > *:not(#print-root) { display: none !important; }
   body.printing #print-root { display: block; }
   body.printing { background: #fff !important; background-image: none !important; font-size: 8pt; }
-  .ptable { width: 100%; border-collapse: collapse; font-family: var(--font); font-size: 7.5pt; line-height: 1.25; }
-  .ptable th, .ptable td { border: 0.6pt solid #000; padding: 1.5pt 3pt; vertical-align: top; text-align: left; color: #000; text-transform: none; letter-spacing: 0; white-space: normal; }
-  .ptable .p-title th { border: 0; font-size: 11pt; font-weight: 700; text-align: center; padding-bottom: 1pt; }
-  .ptable .p-head th { border: 0; font-size: 9.5pt; font-weight: 700; text-align: center; padding-bottom: 4pt; }
-  .ptable .p-cols th { background: #D9D2F5 !important; font-weight: 700; text-align: center; vertical-align: middle; font-size: 7.5pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .ptable .p-mon { width: 13mm; text-align: center; vertical-align: middle; font-weight: 700; }
-  .ptable .p-wk { width: 11mm; text-align: center; }
-  .ptable .p-rm { width: 26mm; text-align: right; }
-  .ptable tr { break-inside: avoid; page-break-inside: avoid; }
-  .ptable tr.mstart td { border-top-width: 1pt; }
-  .ptable .pl + .pl { border-top: 0.4pt dotted #777; margin-top: 1pt; padding-top: 1pt; }
-  .ptable tfoot td { border: 0; padding-top: 4pt; font-size: 6.5pt; color: #444; }
-  .ptable tfoot img { width: 10pt; height: 10pt; vertical-align: middle; }
   table.cat { font-size: 7pt; min-width: 0; }
   .cat-sheet { break-after: page; }
 }
@@ -537,18 +526,7 @@ table.rt-grid tr.mend td, table.rt-grid tr.mend th { border-bottom: 2px solid #C
 @page pa { size: A4 portrait; margin: 16mm; }
 @media print {
   body.printing-lk .lk-sheet { page: lk; border: 0; padding: 0; width: auto; height: 265mm; } /* kawasan cetak 179 × 266 mm */
-  body.printing-pa .pa-doc { page: pa; font-family: var(--font); color: #000; font-size: 10.5pt; }
-  .pa-school { text-align: center; font-weight: 700; text-transform: uppercase; }
-  .pa-title { text-align: center; font-weight: 700; margin: 2pt 0 8pt; }
-  .pa-h { font-size: 14pt; margin: 0; }
-  .pa-src { margin: 2pt 0 8pt; font-size: 9pt; color: #333; }
-  .pa-doc .bk-kv { grid-template-columns: 42mm 1fr; padding: 4pt 0; border-top: 0.5pt solid #999; break-inside: avoid; }
-  .pa-doc .bk-k { color: #000; }
-  .pa-doc .bk-note { background: none; color: #000; border: 0.5pt solid #999; }
-  .pa-doc .bk-ctx { background: none; color: #000; border: 0.5pt solid #777; }
-  .pa-doc table { font-size: 9.5pt; } .pa-doc th, .pa-doc td { border: 0.5pt solid #777; padding: 3pt 5pt; color: #000; text-transform: none; letter-spacing: 0; }
-  .pa-foot { margin-top: 10pt; border-top: 0.5pt solid #999; padding-top: 3pt; font-size: 8pt; color: #444; display: flex; gap: 4pt; align-items: center; }
-  .pa-foot img { filter: grayscale(1) brightness(0); }
+  body.printing-pa .pa-doc { page: pa; }
 }
 /* Iterasi 5: mod perintis, notis privasi, notis pemadaman */
 .pkg.soon { background: var(--lav); border-style: dashed; }
@@ -749,16 +727,7 @@ table.rt-grid tr.mend td, table.rt-grid tr.mend th { border-bottom: 2px solid #C
 .dm-grid .cur { background: var(--soft, #eef4ff); }
 @page rb { size: A4 portrait; margin: 16mm; }
 @media print {
-  body.printing-rb .rb-doc { page: rb; font-family: var(--font); color: #000; font-size: 10pt; }
-  .rb-label { text-align: right; font-size: 8.5pt; font-weight: 700; border: 0.5pt solid #000; padding: 2pt 4pt; display: inline-block; float: right; }
-  .rb-h { font-size: 13pt; margin: 0 0 4pt; clear: both; }
-  .rb-meta { margin: 0 0 8pt; font-size: 9.5pt; }
-  .rb-g { font-size: 11pt; margin: 10pt 0 4pt; break-after: avoid; }
-  .rb-t { width: 100%; border-collapse: collapse; font-size: 9pt; }
-  .rb-t th, .rb-t td { border: 0.5pt solid #777; padding: 2.5pt 4pt; text-align: left; vertical-align: top; color: #000; }
-  .rb-t tr { break-inside: avoid; }
-  .rb-note { font-size: 8.5pt; margin-top: 8pt; }
-  .rb-foot { margin-top: 10pt; font-size: 8pt; color: #333; display: flex; gap: 4pt; align-items: center; }
+  body.printing-rb .rb-doc { page: rb; }
 }
 
 /* 6B-b: Rancangan Tahunan mod paparan (lalai) — tanpa panel kiri; mudah dibaca pada 375 px */
@@ -953,3 +922,66 @@ h2:has(> svg.ic), h3:has(> svg.ic) { display: flex; align-items: center; gap: 8p
 .sab-set[open] > summary { margin-bottom: 10px; }
 .pc-row .linkbtn { text-align: left; }
 @media screen and (max-width: 767px) { .sab-set { padding-top: 10px; padding-bottom: 10px; } .page-tabs { flex-wrap: nowrap; overflow-x: auto; } .page-tabs .tab { flex: 0 0 auto; } }
+
+/* ---------- 8A.1: cetakan A4 (telefon dan desktop) ---------- */
+/* Gaya dokumen cetakan yang mengalir. Di luar @media print supaya JS (doPrint) boleh mengukurnya; elemen ini hanya ada dalam #print-root. */
+.pa-doc { font-family: var(--font); color: #000; font-size: 10.5pt; }
+.rb-doc { font-family: var(--font); color: #000; font-size: 10pt; }
+.ptable { width: 100%; border-collapse: collapse; font-family: var(--font); font-size: 7.5pt; line-height: 1.25; }
+.ptable th, .ptable td { border: 0.6pt solid #000; padding: 1.5pt 3pt; vertical-align: top; text-align: left; color: #000; text-transform: none; letter-spacing: 0; white-space: normal; }
+.ptable .p-title th { border: 0; font-size: 11pt; font-weight: 700; text-align: center; padding-bottom: 1pt; }
+.ptable .p-head th { border: 0; font-size: 9.5pt; font-weight: 700; text-align: center; padding-bottom: 4pt; }
+.ptable .p-cols th { background: #D9D2F5 !important; font-weight: 700; text-align: center; vertical-align: middle; font-size: 7.5pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.ptable .p-mon { width: 13mm; text-align: center; vertical-align: middle; font-weight: 700; }
+.ptable .p-wk { width: 11mm; text-align: center; }
+.ptable .p-rm { width: 26mm; text-align: right; }
+.ptable tr { break-inside: avoid; page-break-inside: avoid; }
+.ptable tr.mstart td { border-top-width: 1pt; }
+.ptable .pl + .pl { border-top: 0.4pt dotted #777; margin-top: 1pt; padding-top: 1pt; }
+.ptable tfoot td { border: 0; padding-top: 4pt; font-size: 6.5pt; color: #444; }
+.ptable tfoot img { width: 10pt; height: 10pt; vertical-align: middle; }
+.pa-school { text-align: center; font-weight: 700; text-transform: uppercase; }
+.pa-title { text-align: center; font-weight: 700; margin: 2pt 0 8pt; }
+.pa-h { font-size: 14pt; margin: 0; }
+.pa-src { margin: 2pt 0 8pt; font-size: 9pt; color: #333; }
+.pa-doc .bk-kv { grid-template-columns: 42mm 1fr; padding: 4pt 0; border-top: 0.5pt solid #999; break-inside: avoid; }
+.pa-doc .bk-k { color: #000; }
+.pa-doc .bk-note { background: none; color: #000; border: 0.5pt solid #999; }
+.pa-doc .bk-ctx { background: none; color: #000; border: 0.5pt solid #777; }
+.pa-doc table { font-size: 9.5pt; } .pa-doc th, .pa-doc td { border: 0.5pt solid #777; padding: 3pt 5pt; color: #000; text-transform: none; letter-spacing: 0; }
+.pa-foot { margin-top: 10pt; border-top: 0.5pt solid #999; padding-top: 3pt; font-size: 8pt; color: #444; display: flex; gap: 4pt; align-items: center; }
+.pa-foot img { filter: grayscale(1) brightness(0); }
+.rb-label { text-align: right; font-size: 8.5pt; font-weight: 700; border: 0.5pt solid #000; padding: 2pt 4pt; display: inline-block; float: right; }
+.rb-h { font-size: 13pt; margin: 0 0 4pt; clear: both; }
+.rb-meta { margin: 0 0 8pt; font-size: 9.5pt; }
+.rb-g { font-size: 11pt; margin: 10pt 0 4pt; break-after: avoid; }
+.rb-t { width: 100%; border-collapse: collapse; font-size: 9pt; }
+.rb-t th, .rb-t td { border: 0.5pt solid #777; padding: 2.5pt 4pt; text-align: left; vertical-align: top; color: #000; }
+.rb-t tr { break-inside: avoid; }
+.rb-note { font-size: 8.5pt; margin-top: 8pt; }
+.rb-foot { margin-top: 10pt; font-size: 8pt; color: #333; display: flex; gap: 4pt; align-items: center; }
+/* Keputusan pemilik 24 Dis 2026: teks dokumen guru TIDAK dikecilkan; halaman berpisah di sempadan bulan / bahagian. */
+.ptable thead { display: table-header-group; break-inside: avoid; }
+.ptable tbody { break-inside: avoid; page-break-inside: avoid; }
+.ptable .p-cols th:nth-child(3) { width: 12.5%; } .ptable .p-cols th:nth-child(4) { width: 17.5%; } /* elemen dan nilai tidak terputus baris pada landskap */
+.ptable + .ptable { break-before: page; page-break-before: always; }
+.p-blk { break-inside: avoid; page-break-inside: avoid; }
+.pa-doc .bk-steps tr { break-inside: avoid; page-break-inside: avoid; }
+@media print {
+  /* Telefon / Safari: kotak selamat 180 × 225 mm potret (baki 72 mm untuk jidar serta pengepala/kaki pelayar) */
+  body.printing.print-mob { margin: 0; min-height: 0; }
+  body.print-mob.printing #print-root { box-sizing: border-box; padding: 0 .6mm; } /* garis tepi jadual tidak terpotong di sempadan kawasan cetak */
+  body.print-mob .fp-sheet, body.print-mob .lk-sheet, body.print-mob .pa-doc, body.print-mob .rb-doc { page: auto !important; }
+  /* Rancangan di telefon: jarak baris dirapatkan (teks kekal 7.5 pt) supaya enam bulan muat pada kertas potret DAN landskap; WebKit tidak mengulang pengepala jadual */
+  body.print-mob .ptable { line-height: 1.2; }
+  body.print-mob .ptable td { padding-top: .8pt; padding-bottom: .8pt; }
+  body.print-mob.printing-bpa .fp-sheet { height: 225mm; }
+  body.print-mob .fp-noterow td { height: 66mm; }
+  body.print-mob.printing-lk #print-root { zoom: .849; } /* 265 mm × 0.849 = 225 mm */
+  body.print-mob.printing-lk .lk-sheet { width: 179mm; margin: 0 auto; }
+}
+
+/* ---------- 8A.2: panel PDF ---------- */
+.pdf-btns { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 10px; }
+.pdf-btns .btn { width: 100%; min-height: 48px; justify-content: center; }
+#pdf-st { overflow-wrap: anywhere; }

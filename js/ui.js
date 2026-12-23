@@ -36,7 +36,7 @@
   // ------------------------------------------------------------ Lencana status (peta tunggal; label daripada kod pelayan)
   // Warna: ok hijau · warn kuning · err merah lembut · info ungu · '' kelabu
   var STATUS = {
-    account: { ACTIVE: ['Aktif', 'ok'], DEACTIVATED: ['Dinyahaktif', 'err'], LOCKED: ['Dikunci', 'warn'] },
+    account: { ACTIVE: ['Aktif', 'ok'], DEACTIVATED: ['Dinyahaktif', 'err'], DELETING: ['Sedang dipadam', 'warn'], LOCKED: ['Dikunci', 'warn'] },
     sub: { ACTIVE: ['Aktif', 'ok'], UPCOMING: ['Belum bermula', 'warn'], EXPIRED: ['Tamat', ''], SUSPENDED: ['Digantung', 'err'], NONE: ['Tiada langganan', ''], CANCELLED: ['Dibatalkan', ''] },
     pay: { PENDING: ['Menunggu', 'warn'], APPROVED: ['Diluluskan', 'ok'], REJECTED: ['Ditolak', 'err'], CANCELLED: ['Dibatalkan', ''] },
     form: { DRAFT: ['Draf', ''], COMPLETE: ['Lengkap', 'ok'], NOT_IMPLEMENTED: ['Tidak dilaksanakan', 'warn'] },
