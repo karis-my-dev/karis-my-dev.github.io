@@ -838,6 +838,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .lk-items.stack .lk-item { flex: 1 1 auto; display: flex; flex-direction: column; }
 .lk-item { border: 1px dashed #aaa; border-radius: 1.5mm; padding: 2mm; min-height: 12mm; }
 .lk-opts { list-style: none; padding: 0; margin: 1mm 0; display: flex; flex-direction: column; justify-content: space-around; gap: 2mm; }
+.lk-opts.tight { justify-content: flex-start; gap: 2.5mm; }
 .lk-opts.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52mm, 1fr)); align-content: space-around; }
 .lk-opts li { display: flex; align-items: center; gap: 2.5mm; }
 .lk-sq { display: inline-block; width: 5mm; height: 5mm; border: 1.5px solid #000; flex: 0 0 auto; }
@@ -845,6 +846,9 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .lk-gw > .lk-tbl { flex: 1 1 auto; height: 100%; }
 .lk-tbl th, .lk-tbl td { border: 1px solid #777; padding: 1.2mm 2mm; height: 9mm; color: #000; text-transform: none; letter-spacing: 0; text-align: left; vertical-align: middle; }
 .lk-tbl th { background: none; font-weight: 700; }
+.lk-tbl.lk-wr { table-layout: fixed; } /* jadual tulisan: lebar lajur daripada <col>; baris ≥ 2 baris tulisan */
+.lk-tbl.lk-wr td { height: calc(2 * var(--lh)); }
+.lk-tbl.lk-wr th { height: 7mm; font-size: 11pt; white-space: normal; line-height: 1.2; }
 .lk-box { border: 1px solid #777; min-height: 18mm; padding: 2mm; }
 .lk-sent { font-style: italic; }
 .lk-sent2 { margin: 2mm 0 0 !important; }
@@ -861,6 +865,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .lk-key { text-align: center; font-weight: 700; letter-spacing: .04em; white-space: pre-wrap; margin: 2mm 0 0 !important; }
 .lk-tick { display: inline-block; width: 7mm; height: 7mm; border: 1.5px solid #000; border-radius: 50%; vertical-align: middle; }
 .lk-chk .c { text-align: center; width: 17%; }
+.lk-chk.lk-k5 .c { width: 12.5%; padding-left: .5mm; padding-right: .5mm; }
 .lk-chk-l { display: flex; align-items: center; gap: 3mm; }
 .lk-match { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 26mm; }
 .lk-match-col { display: flex; flex-direction: column; justify-content: space-around; gap: 2mm; }
@@ -872,6 +877,8 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .lk-bank-h { flex-basis: 100%; color: #333; font-size: .9em; }
 .lk-bank span { font-weight: 700; }
 .lk-fill { margin: 0; padding-left: 7mm; display: flex; flex-direction: column; justify-content: space-around; gap: 3mm; line-height: 1.9; }
+.lk-dense .lk-fill { line-height: 1.5; gap: 1.5mm; } .lk-dense .lk-bank { padding: 1mm 3mm; margin-bottom: 1mm; } /* helaian yang juga ada jadual tulisan */
+.lk-fill.nonum { list-style: none; padding-left: 0; }
 .lk-fill li > .lk-ico { display: inline-block; vertical-align: middle; margin-right: 2mm; }
 .lk-cut { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; border: 1.5px dashed #000; border-radius: 1.5mm; padding: 5mm; width: 100%; max-width: 150mm; margin: 2mm auto 0; }
 .lk-scis { position: absolute; top: -4.5mm; left: 4mm; background: #fff; padding: 0 1.5mm; font-size: 14pt; line-height: 1; }
@@ -892,7 +899,12 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 .lk-sheet.lk-big .lk-ico { width: 17mm; height: 17mm; }
 .lk-sheet.lk-big .lk-tick { width: 10mm; height: 10mm; }
 .lk-sheet.lk-big .lk-sq { width: 7mm; height: 7mm; }
+.lk-sheet.lk-big .lk-tbl { font-size: 1em; } /* teks baris = teks badan Tahun 1 (15 pt) */
+.lk-sheet.lk-big .lk-tbl th { font-size: 12.5pt; white-space: normal; line-height: 1.2; }
 .lk-sheet.lk-big .lk-tbl th, .lk-sheet.lk-big .lk-tbl td { height: 13mm; }
+.lk-sheet.lk-big .lk-tbl.lk-wr td { height: calc(2 * var(--lh)); }
+.lk-sheet.lk-big .lk-opts.tight { gap: 3mm; }
+.lk-sheet.lk-big .lk-opts.grid.g2 { grid-template-columns: 1fr 1fr; } /* pilihan panjang: dua lajur, tidak terputus baris */
 .lk-sheet.lk-big .lk-match-l, .lk-sheet.lk-big .lk-match-r { min-height: 24mm; }
 .lk-sheet.lk-big .lk-match .lk-ico { width: 24mm; height: 24mm; }
 .lk-sheet.lk-big .lk-match { gap: 3mm 22mm; }

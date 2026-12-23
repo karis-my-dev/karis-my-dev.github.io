@@ -3239,14 +3239,14 @@
       'jam-pasir': { d: '<path d="M26 8h48M26 92h48"/><path d="M32 8q0 26 18 42q-18 16-18 42M68 8q0 26-18 42q18 16 18 42"/><path d="M40 84q10-12 20 0z"/><path d="M44 28h12"/>' },
       'tangan-angkat': { d: '<path d="M34 94V64l-12-16q-4-6 2-9q5-3 9 2l6 8V22q0-6 5-6t5 6v22V14q0-6 5-6t5 6v30V18q0-6 5-6t5 6v28V30q0-6 5-6t5 6v38q0 20-22 26z"/>' },
       'botol': { d: '<path d="M42 8h16v12q8 6 8 16v52q0 4-4 4H38q-4 0-4-4V36q0-10 8-16z"/><path d="M34 50h32M34 72h32"/>' },
-      'kertas-renyuk': { d: '<path d="M20 50l10-24 22-8 22 10 6 22-8 22-20 8-24-8z"/><path d="M30 26l10 18 12-26M40 44l-20 6M40 44l10 18 24-12M50 62l-6 18M74 28l-14 12"/>' },
+      'kertas-renyuk': { sw: 2.2, d: '<path d="M20 34L31 18L46 23L58 9L88 14L84 40L92 56L81 66L82 82L62 80L50 92L36 82L18 84L21 67L8 55L17 46Z"/><path d="M58 9L62 30L84 40M31 18L38 32M8 55L27 58M50 92L49 77M82 82L70 68M81 66L70 68"/><path d="M68 16l14 3M69 23l12 3M34 43l24-5M33 52l32-6M38 61l28-5M40 70l18-3"/>' },
       'tin': { d: '<ellipse cx="50" cy="18" rx="22" ry="7"/><path d="M28 18v64q0 7 22 7t22-7V18"/><path d="M28 36q22 8 44 0M28 64q22 8 44 0"/>' },
       'berus-gigi': { d: '<path d="M10 76l50-34 7 10-50 34q-6 3-8-1t1-9z"/><path d="M60 42l16-11 7 10-16 11"/><path d="M64 34l-5-7M70 30l-5-7M76 26l-5-7M82 22l-5-7"/>' },
       'sabun': { d: '<rect x="14" y="44" width="72" height="36" rx="14"/><circle cx="30" cy="30" r="7"/><circle cx="46" cy="20" r="5"/><circle cx="62" cy="30" r="6"/><circle cx="76" cy="18" r="4"/>' },
       'gunting-kuku': { d: '<path d="M12 54h62q12 0 12-7t-12-7H12z"/><path d="M12 54q30 12 66 4"/><circle cx="76" cy="47" r="3"/><path d="M28 40l44-16"/>' },
       'sikat': { d: '<rect x="12" y="28" width="76" height="16" rx="4"/><path d="M18 44v26M26 44v26M34 44v26M42 44v26M50 44v26M58 44v26M66 44v26M74 44v26M82 44v26"/>' },
       'tuala': { d: '<path d="M18 14h64v72H18z"/><path d="M18 70h64M18 76h64"/><path d="M18 14q-8 0-8 8v6"/>' },
-      'tangga-bintang': { d: '<path d="M6 94h20V78h18V62h18V46h18V30h14v64z"/>' + star(84, 14, 10, 4.5, 5) },
+      'tangga-bintang': { vb: '0 0 128 112', sw: 1.6, d: [0, 1, 2, 3, 4, 5].map(function (i) { var h = 14 + i * 13; return '<rect x="' + (4 + i * 20) + '" y="' + (108 - h) + '" width="20" height="' + h + '"/>'; }).join('') + star(114, 15, 12.5, 5.6, 5) },
       'payung': { d: '<path d="M10 52q40-50 80 0q-10-8-20 0q-10-8-20 0q-10-8-20 0q-10-8-20 0z"/><path d="M50 52v32q0 8-8 8t-8-6"/><path d="M50 10V4"/>' },
       'awan-hujan': { d: '<path d="M26 56q-14 0-14-12t14-12q2-16 20-16q14 0 18 12q16-2 18 12q2 16-14 16z"/><path d="M30 66l-4 10M48 66l-4 10M66 66l-4 10M38 82l-4 10M56 82l-4 10"/>' },
       'katil': { d: '<path d="M8 36v54M8 64h84v26M92 64V52q0-6-6-6H40v18"/><rect x="14" y="50" width="22" height="14" rx="6"/>' },
@@ -3273,7 +3273,7 @@
       'penyapu': { d: '<path d="M72 8L46 58"/><path d="M46 58l-22 4-12 28 36-14z"/><path d="M24 66l18 12M18 78l14 8"/>' },
       'hati': { d: '<path d="M50 86L16 52q-14-16 0-30q16-14 34 6q18-20 34-6q14 14 0 30z"/>' },
       'bintang': { d: star(50, 52, 42, 18, 5) },
-      'perisai': { d: '<path d="M50 6l36 12v28q0 30-36 48q-36-18-36-48V18z"/><path d="M34 50l12 12 22-24"/>' },
+      'perisai': { vb: '0 0 120 100', sw: 1.4, d: '<path d="M60 2Q34 13 6 13V46Q8 78 60 98Q112 78 114 46V13Q86 13 60 2Z"/>' },
       'bingkai-bulat': { d: '<circle cx="50" cy="50" r="47"/>', sw: 1.2 },
       'muka-gembira': { d: face(eyes + '<path d="M30 60q20 22 40 0"/>') },
       'muka-sedih': { d: face(eyes + '<path d="M32 74q18-16 36 0"/>' + drop(68, 50)) },
@@ -3302,7 +3302,18 @@
         (s.length > 3 ? ' textLength="' + (W - 12) * s.length / n + '" lengthAdjust="spacingAndGlyphs"' : '') + '>' + esc(s) + '</text>';
     }).join('') + '</svg>';
   }
-  function wsBlockHtml(b) {
+  // 7A semakan-2: blok yang memberi ruang tulis/lukis/warna; jika ada dalam helaian, senarai kotak tanda (CHOOSE) tidak menjarak untuk mengisi halaman.
+  function wsWrites(b) {
+    return ['COLOUR', 'DRAW', 'CARD', 'TABLE'].indexOf(b.type) >= 0 || (b.items || []).some(function (it) { return it.lines; }) ||
+      !!(b.lines && ['CHECKLIST', 'MATCH', 'EMOTION_CARD'].indexOf(b.type) < 0);
+  }
+  // 7A semakan-2: lebar lajur (%) jadual tulisan — lajur label sempit, lajur yang diisi murid terluas; jawapan pendek (masa, hari, pilihan dalam kurungan) separuh.
+  function wsColW(cols, rows) {
+    var lab = rows.reduce(function (m, r) { return Math.max(m, String(r || '').length); }, 0), first = !lab ? 0 : lab <= 3 ? 9 : cols.length > 4 ? 15 : cols.length === 2 ? 34 : 23;
+    var wt = cols.map(function (c, i) { return first && i === 0 ? 0 : /^(masa|hari|tarikh)\b|\(.*[,\/].*\)/i.test(c) ? 0.55 : 1; }), sum = wt.reduce(function (a, b) { return a + b; }, 0);
+    return cols.map(function (c, i) { return first && i === 0 ? first : Math.round((100 - first) * wt[i] / sum * 10) / 10; });
+  }
+  function wsBlockHtml(b, tight, dense) {
     // 7A: baris tulis berkembang mengisi ruang (min. n baris); "fixed" = n baris tepat.
     var LN = function (n, fixed) { var k = Math.max(1, Math.min(12, Number(n) || 2)); return '<div class="lk-lines lk-n' + k + (fixed ? ' fixed' : '') + '">' + new Array((fixed ? k : 40) + 1).join('<div class="lk-line"></div>') + '</div>'; };
     var img = function (t) { return '<div class="lk-img">' + esc(t) + '</div>'; };
@@ -3315,7 +3326,7 @@
     var icon = function (it) { return it.art ? lkArt(it.art, 'lk-ico') : it.image ? img(it.image) : ''; };
     var opts = function (list, check) {
       var short = list.every(function (o) { return String(o).length <= 22; });
-      return '<ul class="lk-opts lk-gw' + (short ? ' grid' : '') + '">' + list.map(function (o) { return '<li>' + (check === false ? '' : sq) + '<span>' + esc(o) + '</span></li>'; }).join('') + '</ul>';
+      return '<ul class="lk-opts' + (tight || b.lines ? ' tight' : ' lk-gw') + (short ? ' grid' : '') + (short && list.some(function (o) { return String(o).length > 16; }) ? ' g2' : '') + '">' + list.map(function (o) { return '<li>' + (check === false ? '' : sq) + '<span>' + esc(o) + '</span></li>'; }).join('') + '</ul>';
     };
     if (b.type === 'COLOUR') {
       var pic = b.word ? '<div class="lk-fit">' + lkWord(b.word) + '</div>'
@@ -3325,7 +3336,7 @@
     }
     if (b.type === 'CHECKLIST') {
       var cols = b.columns || ['Perkara', 'Ya', 'Belum'];
-      return sec(pr + '<div class="lk-gw"><table class="lk-tbl lk-chk"><thead><tr>' + cols.map(function (c, i) { return '<th' + (i ? ' class="c"' : '') + '>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      return sec(pr + '<div class="lk-gw"><table class="lk-tbl lk-chk lk-k' + (cols.length - 1) + '"><thead><tr>' + cols.map(function (c, i) { return '<th' + (i ? ' class="c"' : '') + '>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
         (b.items || []).map(function (it) { return '<tr><td><div class="lk-chk-l">' + (it.art ? lkArt(it.art, 'lk-ico') : '') + '<span>' + esc(it.label || '') + '</span></div></td>' + cols.slice(1).map(function () { return '<td class="c">' + tick + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
         sent + (b.lines ? LN(b.lines, true) : ''), 2);
     }
@@ -3337,8 +3348,8 @@
     }
     if (b.type === 'FILL_BLANK') {
       return sec((b.options ? '<div class="lk-bank">' + (b.prompt ? '<div class="lk-bank-h">' + esc(b.prompt) + '</div>' : '') + b.options.map(function (o) { return '<span>' + esc(o) + '</span>'; }).join('') + '</div>' : pr) +
-        '<ol class="lk-fill lk-gw">' + (b.items || []).map(function (it) { return '<li>' + (it.art ? lkArt(it.art, 'lk-ico') : '') + '<span>' + esc(it.label || '') + '</span></li>'; }).join('') + '</ol>' +
-        (b.followup ? '<p class="lk-fu">' + esc(b.followup) + '</p>' : '') + (b.lines ? LN(b.lines) : ''), 2);
+        '<ol class="lk-fill lk-gw' + ((b.items || []).length && b.items.every(function (it) { return /\(\s*_+\s*\)/.test(it.label || ''); }) ? ' nonum' : '') + '">' + (b.items || []).map(function (it) { return '<li>' + (it.art ? lkArt(it.art, 'lk-ico') : '') + '<span>' + esc(it.label || '') + '</span></li>'; }).join('') + '</ol>' +
+        (b.followup ? '<p class="lk-fu">' + esc(b.followup) + '</p>' : '') + (b.lines ? LN(b.lines) : ''), 2, dense ? 'lk-dense' : '');
     }
     if (b.type === 'CARD') {
       var corner = function (p) { return '<span class="lk-corner ' + p + '">' + lkArt(b.art === 'bingkai-bunga' || !LK_ART[b.art] ? 'bunga' : b.art) + '</span>'; };
@@ -3359,9 +3370,9 @@
     }).join('');
     var itemLines = (b.items || []).some(function (it) { return it.lines; });
     var body = '', w = 0;
-    if (b.type === 'TABLE' && b.columns) { w = 1; body = '<div class="lk-gw"><table class="lk-tbl"><thead><tr>' + b.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    if (b.type === 'TABLE' && b.columns) { w = 3; body = '<div class="lk-gw"><table class="lk-tbl lk-wr"><colgroup>' + wsColW(b.columns, b.rows || []).map(function (p) { return '<col width="' + p + '%">'; }).join('') + '</colgroup><thead><tr>' + b.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       (b.rows || ['', '', '']).map(function (rw) { return '<tr>' + b.columns.map(function (c, i) { return '<td>' + (i === 0 ? esc(rw) : '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>'; }
-    else if (b.options) { w = 1; body = opts(b.options, b.check); }
+    else if (b.options) { w = tight ? 0 : 1; body = opts(b.options, b.check); }
     else if (b.rows) { w = 1; body = opts(b.rows, false); }
     body += sent;
     if (b.box) body += '<div class="lk-box">' + esc(b.box) + '</div>';
@@ -3378,7 +3389,7 @@
     return '<div class="lk-sheet' + (big ? ' lk-big' : '') + '">' + (school ? '<div class="lk-school">' + escI(school) + '</div>' : '') + '<div class="lk-head"><b>' + escI(it.title) + '</b></div>' +
       '<div class="lk-name"><span>Nama: <i></i></span><span>Kelas: <i></i></span><span>Tarikh: <i></i></span></div>' +
       (it.studentInstructions ? '<p class="lk-ins"><b>Arahan:</b> ' + escI(it.studentInstructions) + '</p>' : '') +
-      '<div class="lk-body">' + (it.contentBlocks || []).map(wsBlockHtml).join('') + '</div>' +
+      '<div class="lk-body">' + (it.contentBlocks || []).map(function (b, i, all) { return wsBlockHtml(b, all.some(wsWrites), all.some(function (x) { return x.type === 'TABLE'; })); }).join('') + '</div>' +
       (foot ? '<div class="lk-foot">Kandungan KARIS · bukan bahan terbitan KPM</div>' : '') + '</div>';
   }
   PAGES['bank-lk-butiran'] = function () {
