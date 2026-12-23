@@ -21,7 +21,12 @@
     return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
   }
 
-  function post(req) {
+  // K50: hasil tidak diketahui (tamat masa / talian putus) → tekan semula tindakan yang SAMA menggunakan opId yang SAMA, supaya pelayan
+  // memulangkan hasil pertama dan tidak menulis rekod kedua. Dalam memori sahaja; satu entri terakhir; 10 minit.
+  var UNSURE = null, UNSURE_CODES = { TIMEOUT: 1, NETWORK: 1, SERVER_UNAVAILABLE: 1, LOCK_TIMEOUT: 1 };
+  function opIdFor(sig) { return UNSURE && UNSURE.sig === sig && Date.now() - UNSURE.at < 600000 ? UNSURE.opId : uid(); }
+
+  function post(req, keepalive) {
     if (!URL_API) return Promise.resolve({ ok: false, code: 'CONFIG', message: 'URL API belum ditetapkan untuk persekitaran ' + CFG.ENV + '.' });
     if (navigator.onLine === false) return Promise.resolve(offline());
     var ctl = 'AbortController' in window ? new AbortController() : null;
@@ -34,6 +39,7 @@
       credentials: 'omit',
       cache: 'no-store',
       referrerPolicy: 'no-referrer',
+      keepalive: !!keepalive,
       signal: ctl ? ctl.signal : undefined
     }).then(function (res) {
       return res.text().then(function (t) {
@@ -55,10 +61,16 @@
    */
   function call(action, payload, opts) {
     opts = opts || {};
-    var req = { action: action, token: opts.token || null, payload: payload || {}, opId: opts.write ? uid() : undefined };
+    var req = { action: action, token: opts.token || null, payload: payload || {}, opId: undefined };
+    var sig = opts.write ? action + '|' + (opts.token || '') + '|' + JSON.stringify(req.payload) : '';
+    if (opts.write) req.opId = opIdFor(sig);
     if (PERF) req.perf = true;
     var attempt = 0, netTries = 0, t0 = Date.now();
     function done(res) {
+      if (opts.write) {
+        if (res && UNSURE_CODES[res.code]) UNSURE = { sig: sig, opId: req.opId, at: Date.now() };
+        else if (UNSURE && UNSURE.sig === sig) UNSURE = null;
+      }
       if (PERF) {
         PERF.calls.push({ action: action, t0: t0, ms: Date.now() - t0, tries: attempt + netTries + 1, ok: !!(res && res.ok), server: res && res._perf || null });
         if (PERF.calls.length > 500) PERF.calls.shift();
@@ -66,7 +78,7 @@
       return res;
     }
     function go() {
-      return post(req).then(function (res) {
+      return post(req, opts.keepalive).then(function (res) {
         if (res && res.code === 'LOCK_TIMEOUT' && attempt < RETRY_DELAYS.length) {
           return sleep(RETRY_DELAYS[attempt++] + Math.floor(Math.random() * 250)).then(go);
         }
