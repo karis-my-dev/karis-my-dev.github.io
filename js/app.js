@@ -373,9 +373,9 @@
         field({ name: 'password', label: 'Kata laluan', type: 'password', autocomplete: 'new-password', hint: 'Minimum 10 aksara', required: true }) +
         field({ name: 'password2', label: 'Sahkan kata laluan', type: 'password', autocomplete: 'new-password', required: true }) +
         '</div>' +
-        '<div class="field"><h2 class="h-sub">Notis privasi</h2>' + (f.privacyLabel ? '<p class="small"><span class="badge warn">' + esc(f.privacyLabel) + '</span></p>' : '') +
-        '<div class="notice pre privacy-box" id="privacy-text" tabindex="0" role="region" aria-label="Notis privasi">' + esc(f.privacyText) + '</div></div>' +
-        '<div class="field check"><input type="checkbox" id="f-privacyAccepted" name="privacyAccepted"><label for="f-privacyAccepted">Saya telah membaca dan bersetuju dengan notis privasi KARIS.</label></div>' +
+        '<div class="field"><h2 class="h-sub">Notis Privasi KARIS</h2>' + (f.privacyLabel ? '<p class="small"><span class="badge warn">' + esc(f.privacyLabel) + '</span></p>' : '') +
+        '<div class="notice pre privacy-box" id="privacy-text" tabindex="0" role="region" aria-label="Notis Privasi KARIS">' + esc(f.privacyText) + '</div></div>' +
+        '<div class="field check"><input type="checkbox" id="f-privacyAccepted" name="privacyAccepted"><label for="f-privacyAccepted">Saya telah membaca dan bersetuju dengan Notis Privasi KARIS.</label></div>' +
         '<div class="error" id="f-privacyAccepted-err"></div>' +
         '<button class="btn primary block" type="submit">Daftar</button></form>' +
         '<div class="auth-links"><button class="linkbtn" id="back">Sudah ada akaun? Log masuk</button></div>', true);
@@ -482,11 +482,11 @@
       if (!n || !n.text) return false;
       return new Promise(function (resolve) {
         var root = document.createElement('div'); root.className = 'modal-bg'; root.id = 'pv-gate';
-        root.innerHTML = '<div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="pv-t"><h2 id="pv-t">Notis privasi dikemas kini</h2>' +
-          '<p>Sila baca notis privasi versi ' + esc(n.version) + ' dan nyatakan persetujuan anda untuk terus menggunakan KARIS.</p>' +
+        root.innerHTML = '<div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="pv-t"><h2 id="pv-t">Notis Privasi KARIS</h2>' +
+          '<p>Notis Privasi KARIS telah dikemas kini. Sila baca dan tandakan persetujuan untuk meneruskan.</p>' +
           (n.label ? '<p class="small"><span class="badge warn">' + esc(n.label) + '</span></p>' : '') +
-          '<div class="notice pre privacy-box" tabindex="0" role="region" aria-label="Notis privasi">' + esc(n.text) + '</div>' +
-          '<div class="field check mt12"><input type="checkbox" id="pv-ok"><label for="pv-ok">Saya telah membaca dan bersetuju dengan notis privasi KARIS.</label></div>' +
+          '<div class="notice pre privacy-box" tabindex="0" role="region" aria-label="Notis Privasi KARIS">' + esc(n.text) + '</div>' +
+          '<div class="field check mt12"><input type="checkbox" id="pv-ok"><label for="pv-ok">Saya telah membaca dan bersetuju dengan Notis Privasi KARIS.</label></div>' +
           '<div class="error" id="pv-err" role="alert"></div>' +
           '<div class="modal-actions"><button type="button" class="btn" id="pv-out">Log keluar</button><button type="button" class="btn primary" id="pv-go" disabled>Setuju dan teruskan</button></div></div>';
         document.body.appendChild(root);
@@ -964,8 +964,8 @@
         field({ name: 'code', label: 'Kod 6 digit daripada e-mel baharu', extra: ' inputmode="numeric" maxlength="6"' }) +
         '<button class="btn primary" type="submit">Sahkan e-mel</button></form></div>' +
         '<div class="section"><h2>Tukar kata laluan</h2><p class="small muted">Selepas kata laluan ditukar, semua sesi ditamatkan dan anda perlu log masuk semula.</p>' + changePwForm() + '</div>' +
-        '<div class="section"><h2>Notis privasi</h2><p class="small muted">Anda bersetuju dengan notis privasi versi ' + esc(p.privacyVersion || '-') + '.</p>' +
-        '<button class="btn sm" data-go="privasi">Baca notis privasi</button></div>');
+        '<div class="section"><h2>Notis Privasi KARIS</h2><p class="small muted">' + (p.privacyVersion ? 'Anda telah bersetuju dengan Notis Privasi KARIS.' : 'Baca cara KARIS mengurus data anda.') + '</p>' +
+        '<button class="btn sm" data-go="privasi">Baca Notis Privasi</button></div>');
       var version = p.version;
       bindGo();
       bindYearSetting();
@@ -1351,6 +1351,7 @@
     call('admin.audit', ap).then(function (r) {
       if (!r.ok) return errorBox(r);
       saAudit.year = r.year; rcAlias('admin.audit', ap, saAudit);
+      r.rows.forEach(function (a) { if (a.Action === 'PRIVACY_ACCEPT') a.Reason = 'Bersetuju dengan Notis Privasi KARIS'; }); // versi direkod dalam AUDIT, tidak dipaparkan (keputusan pemilik 24 Dis 2026)
       var pages = Math.max(1, Math.ceil(r.total / (r.pageSize || 50)));
       var nf = (saAudit.action ? 1 : 0);
       content('<div class="section"><form id="af" role="search">' + UI.filterBar('<input type="search" name="actor" placeholder="ID pelaku atau entiti" value="' + esc(saAudit.actor) + '" aria-label="ID pelaku atau entiti"><button class="btn" type="submit">Tapis</button>',
@@ -1445,10 +1446,10 @@
 
   // ------------------------------------------------------------ Notis privasi (Iterasi 5; pautan Profil)
   PAGES.privasi = function () {
-    $('#pagetitle').textContent = 'Notis Privasi';
+    $('#pagetitle').textContent = 'Notis Privasi KARIS';
     call('public.privacy').then(function (r) {
       if (!r.ok) return errorBox(r);
-      content('<div class="section"><h2>Notis privasi KARIS</h2><p class="small muted">Versi ' + esc(r.version) + '</p>' +
+      content('<div class="section"><h2>Notis Privasi KARIS</h2>' +
         (r.label ? '<p><span class="badge warn">' + esc(r.label) + '</span></p>' : '') +
         '<div class="notice pre nomax">' + esc(r.text) + '</div><div class="actions mt12"><button class="btn sm" data-go="profil">Kembali ke Profil</button></div></div>');
       bindGo();
@@ -1474,7 +1475,7 @@
         '<form id="insf" novalidate><div class="form-alert hidden" role="alert"></div><div class="field"><label for="f-ins">Arahan pembayaran (dihantar kepada pengguna log masuk sahaja apabila pembayaran dibuka)</label>' +
         '<textarea id="f-ins" name="value" rows="9" maxlength="3000">' + esc(r.paymentInstructions) + '</textarea><div class="hint">Butiran bank diisi di sini sahaja; ia tidak disimpan dalam repositori.</div><div class="error" id="f-ins-err"></div></div>' +
         '<button class="btn" type="submit">Simpan arahan</button></form></div>' +
-        '<div class="section"><h2>Notis privasi</h2><p class="small muted">Versi ' + esc(r.privacy.version) + (r.privacy.label ? ' · ' + esc(r.privacy.label) : '') + '</p>' +
+        '<div class="section"><h2>Notis Privasi KARIS</h2>' + (r.privacy.label ? '<p class="small muted">' + esc(r.privacy.label) + '</p>' : '') +
         '<form id="pdf-f" class="setting-row" novalidate><div><div class="form-alert hidden" role="alert"></div><div class="grid2">' +
         field({ name: 'value', label: 'Tarikh kuat kuasa', type: 'date', value: r.privacy.effectiveDate }).replace(/f-value/g, 'f-pd-value') + '</div></div>' +
         '<div><button class="btn" type="submit">Simpan tarikh</button></div></form></div>' +
@@ -2174,7 +2175,7 @@
     if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
     root.innerHTML = half.map(function (body) { return '<table class="ptable"><thead><tr class="p-title"><th colspan="6">RANCANGAN TAHUNAN PROGRAM PEMBENTUKAN KARAKTER</th></tr><tr class="p-head"><th colspan="6">' + esc(h.schoolName) + ' · ' + esc(h.gradeLabel) + ' · ' + h.year + '</th></tr>' +
       '<tr class="p-cols"><th class="p-mon">BULAN</th><th class="p-wk">MINGGU</th><th>ELEMEN TERAS</th><th>NILAI</th><th>SENARAI AMALAN</th><th class="p-rm">ANGGARAN PERUNTUKAN (RM)</th></tr></thead>' +
-      body + '<tfoot><tr><td colspan="6" class="p-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="14" height="14"> KARIS · Berdasarkan templat penataran (Simulasi Peranan GBK, slaid 12)</td></tr></tfoot></table>'; }).join('');
+      body + '<tfoot><tr><td colspan="6" class="p-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="14" height="14"> Dijana melalui KARIS</td></tr></tfoot></table>'; }).join('');
     doPrint('', pdfName(['Rancangan', String(h.gradeLabel).replace(/\s+/g, ''), h.year]), pdf);
   }
 
