@@ -3,12 +3,12 @@
  * Cache "app shell" SAHAJA: fail statik dalam senarai SHELL di bawah (HTML, CSS, JS, fon, ikon, aset identiti).
  * - Data TIDAK PERNAH dicache: panggilan API ialah POST rentas asal ke script.google.com dan tidak dipintas di sini.
  * - Hanya permintaan GET asal sendiri yang ada dalam SHELL dikendalikan; selebihnya terus ke rangkaian.
- * - Navigasi: rangkaian dahulu (versi terkini), jatuh balik ke index.html dalam cache jika tiada sambungan;
+ * - Navigasi: rangkaian dahulu (versi terkini) selama maksimum 1 saat, kemudian index.html dalam cache (P2); tiada sambungan → cache;
  *   aplikasi kemudian memaparkan "Tiada sambungan internet".
  * Tiada data guru atau murid disimpan dalam Cache Storage.
  */
 'use strict';
-var VERSION = 'karis-dev-9.0';
+var VERSION = 'karis-dev-9.1';
 var SHELL = [
   './',
   'index.html',
@@ -53,7 +53,11 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;         // rentas asal tidak disentuh
   if (req.mode === 'navigate') {
-    event.respondWith(fetch(req).catch(function () { return caches.match(new URL('index.html', self.registration.scope).href); }));
+    event.respondWith(new Promise(function (ok, no) {
+      var c = caches.match(new URL('index.html', self.registration.scope).href);
+      var t = setTimeout(function () { c.then(function (h) { if (h) ok(h); }); }, 1000);
+      fetch(req).then(function (r) { clearTimeout(t); ok(r); }, function (e) { clearTimeout(t); c.then(function (h) { if (h) ok(h); else no(e); }, no); });
+    }));
     return;
   }
   var clean = url.origin + url.pathname;

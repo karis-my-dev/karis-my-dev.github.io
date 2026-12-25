@@ -61,5 +61,5 @@ node tools/check-pwa.js https://karis-my-dev.github.io/
 ## Memasang aplikasi
 
 - **Android (Chrome):** buka https://karis-my-dev.github.io/, kemudian pilih menu ⋮ → **Pasang aplikasi** (atau **Tambah ke skrin utama**). Anda juga boleh tekan butang **Pasang aplikasi KARIS** pada skrin log masuk.
-- **iPhone/iPad (Safari):** pilih Kongsi → **Tambah ke Skrin Utama**.
+- **iPhone/iPad (Safari):** pilih Kongsi → **Tambah ke Skrin Utama**, kemudian buka KARIS daripada ikon itu dan log masuk. **Pengguna iPhone patut memasang KARIS supaya kekal log masuk:** Safari memadam sesi laman yang tidak dibuka selama 7 hari, tetapi tidak memadam sesi aplikasi pada skrin utama.
 - **Desktop (Chrome/Edge):** tekan ikon pasang ⊕ pada bar alamat.

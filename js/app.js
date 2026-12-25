@@ -1,7 +1,9 @@
 /**
  * KARIS — aplikasi PWA (D4 dipinda 16 Dis 2026). Dipindahkan daripada UI HtmlService Iterasi 1 tanpa ubah fungsi.
  * Tiada logik kebenaran di sini; UI bukan lapisan keselamatan (Blueprint 9.4). Semua semakan di pelayan.
- * Storan pelayar: sessionStorage sahaja (token sesi, keadaan sidebar). Tiada localStorage, tiada IndexedDB.
+ * Storan pelayar: sessionStorage (token sesi biasa, keadaan sidebar). Iterasi P1: localStorage HANYA melalui bahagian "Peranti" di bawah, bagi guru yang
+ * memilih "Kekal log masuk pada peranti ini": karis.k (kunci sesi), karis.d (ringkasan dashboard, senarai putih medan, TANPA data murid),
+ * karis.rv (cincangan sesi yang belum sempat ditamatkan). Tiada IndexedDB, tiada data dalam cache service worker.
  */
 (function () {
   'use strict';
@@ -16,7 +18,7 @@
   var ASSET = 'assets/';
   var LOCKUP = '<img src="' + ASSET + 'karis-lockup-mendatar.svg" alt="KARIS" width="207" height="48">';
   var APPICON = '<img src="' + ASSET + 'karis-ikon-aplikasi.svg" alt="KARIS" width="36" height="36">';
-  var S = { token: null, me: null, nav: [], years: null, route: '', dash: null, idleMin: 60, lastAct: Date.now(), openGrp: null, pageSeq: 0 };
+  var S = { token: null, me: null, nav: [], years: null, route: '', dash: null, idleMin: 60, lastAct: Date.now(), openGrp: null, pageSeq: 0, keep: false, copy: null };
   var app = document.getElementById('app');
   var UI = window.KarisUI; // js/ui.js (Iterasi 5B): jadual, menu tindakan, dialog, lencana, tarikh
 
@@ -40,7 +42,7 @@
   // ------------------------------------------------------------ Panggilan pelayan (js/api.js)
   function call(action, payload, opts) {
     opts = opts || {};
-    S.lastAct = Date.now();
+    touch(true);
     var seq = S.pageSeq;
     if (opts.write) return wqPush(action, payload);
     if (RC_READ[action] && S.token) return rcRead(action, payload || {}, seq);
@@ -59,42 +61,57 @@
     // Iterasi 3B: respons bacaan bagi halaman yang telah ditinggalkan tidak dipaparkan (elak kandungan halaman lain tertulis ganti).
     if (!write && seq !== S.pageSeq) return new Promise(function () {});
     // K50: ulangan yang dijawab dengan hasil ringkas (ID dan versi sahaja) → muat semula skrin daripada pelayan.
-    if (write && res && res.replayed) setTimeout(function () { whenIdle().then(function () { rcDrop(); if (S.token && $('#content') && !pageBusy()) rerender(); }); }, 400);
+    if (write && res && res.replayed) setTimeout(function () { whenIdle().then(function () { rcDrop(''); if (S.token && $('#content') && !pageBusy()) rerender(); }); }, 400);
     return res;
   }
 
   // ------------------------------------------------------------ Iterasi 5C: prestasi
   // C1 — cache respons bacaan dalam MEMORI sahaja (pemboleh ubah JS; hilang apabila tab ditutup). Tiada localStorage,
-  // IndexedDB atau cache service worker. Dikosongkan apabila token bertukar dan selepas setiap tulisan.
+  // IndexedDB atau cache service worker. Dikosongkan apabila token bertukar; selepas tulisan, senarai yang terjejas dibuang (P2, rcDrop).
   // Skrin yang pernah dibuka dipaparkan serta-merta, kemudian disemak semula di latar (stale-while-revalidate).
   var RC_READ = {};
   ['dashboard.load', 'class.list', 'student.list', 'form.list', 'plan.load', 'catalog.load', 'bank.act.list', 'bank.ws.list', 'sub.load', 'profile.load',
     'school.load', 'admin.dashboard', 'admin.teachers', 'admin.payments', 'admin.audit', 'admin.settings', 'admin.schools',
     'admin.catalogStatus', 'admin.content.list', 'admin.retention'].forEach(function (a) { RC_READ[a] = true; });
-  var RC = { tok: null, map: {}, gen: 0, reval: 0 };
+  var RC = { tok: null, map: {}, gen: 0, reval: 0, fly: {} }, RC_MAX = 2000000; // P2: had memori 2 MB; entri paling lama tidak digunakan dibuang
   function rcKey(action, payload) { return action + '|' + JSON.stringify(payload || {}); }
-  function rcTok() { if (RC.tok !== S.token) { RC.map = {}; PP = {}; RC.tok = S.token; RC.gen++; } }
-  function rcPut(k, res) { RC.map[k] = { res: res, json: JSON.stringify(res), at: Date.now() }; }
+  function rcTok() { if (RC.tok !== S.token) { RC.map = {}; RC.fly = {}; PP = {}; RC.tok = S.token; RC.gen++; } }
+  function rcPut(k, res) {
+    var now = Date.now(), n = 0;
+    RC.map[k] = { res: res, json: rcJson(res), at: now, use: now };
+    Object.keys(RC.map).sort(function (a, b) { return RC.map[b].use - RC.map[a].use; }).forEach(function (x) { n += RC.map[x].json.length; if (n > RC_MAX && x !== k) delete RC.map[x]; });
+  }
+  function rcJson(res) { return JSON.stringify(res && res._perf ? Object.assign({}, res, { _perf: undefined }) : res); } // ukuran masa DEV bukan perubahan data
   /** Halaman yang menetapkan keadaan daripada respons pertama (cth. tahap/gred lalai) menghantar muatan berbeza pada lawatan
    *  seterusnya. Salin entri bercache yang SEDIA ADA ke kunci muatan itu (respons pelayan sama). Jika entri telah dibuang
    *  oleh tulisan, tiada apa disalin — data basi tidak diperkenalkan. */
   function rcAlias(action, from, to) {
     var e = RC.map[rcKey(action, from)], k = rcKey(action, to);
-    if (e && k !== rcKey(action, from) && !RC.map[k]) RC.map[k] = { res: e.res, json: e.json, at: e.at };
+    if (e && k !== rcKey(action, from) && !RC.map[k]) RC.map[k] = { res: e.res, json: e.json, at: e.at, use: e.use };
   }
-  /** Selepas tulisan: buang semua respons bercache kecuali katalog (data rujukan). Data basi tidak dipaparkan selepas tulisan. */
-  function rcDrop() {
+  /** Selepas tulisan: buang respons bercache yang terjejas (P2). Bank → senarai bank sahaja; murid → senarai murid sahaja; kelas, borang dan rancangan → semua
+   *  kecuali bank; tindakan lain (profil, tahun, pakej, SA) atau tidak diketahui → semua. Katalog (data rujukan) kekal. */
+  function rcDrop(action) {
+    var g = (/^(bank|student|class|form|plan)\./.exec(action || '') || [])[1];
     RC.gen++; PP = {};
-    Object.keys(RC.map).forEach(function (k) { if (k.indexOf('catalog.load|') !== 0) delete RC.map[k]; });
+    Object.keys(RC.map).forEach(function (k) {
+      var bank = k.indexOf('bank.') === 0, hit = g === 'bank' ? bank : g === 'student' ? k.indexOf('student.') === 0 : g ? !bank : true;
+      if (hit && k.indexOf('catalog.load|') !== 0) delete RC.map[k];
+    });
   }
   function rcRead(action, payload, seq) {
     rcTok();
     var k = rcKey(action, payload), e = RC.map[k];
     if (e) {
+      e.use = Date.now();
       if (Date.now() - e.at > 1500 && !e.busy) rcRevalidate(k, action, payload, seq);
       return Promise.resolve(e.res);
     }
-    var g = RC.gen, tok = S.token;
+    var g = RC.gen, tok = S.token, fly = RC.fly[k];
+    if (fly) return fly.then(function (r) { // P2: pramuat senarai ini sedang berjalan → tunggu jawapannya; gagal → panggilan sendiri
+      if (tok !== S.token) return new Promise(function () {});
+      return r ? checkRes(r, seq, false, tok) : rcRead(action, payload, seq);
+    });
     return whenIdle().then(function () { g = RC.gen; return API.call(action, payload, { token: S.token }); }).then(function (res) {
       if (res && res.ok && g === RC.gen && RC.tok === S.token) rcPut(k, res); // tulisan berlaku semasa bacaan → jangan cache (mungkin lapuk)
       return checkRes(res, seq, false, tok);
@@ -108,7 +125,8 @@
         e.busy = false; RC.reval--; syncInd();
         if (!res || !res.ok) { if (res && res.code === 'SESSION_EXPIRED' && tok && tok === S.token) endSession('Sesi anda telah tamat. Sila log masuk semula.'); return; }
         if (g !== RC.gen || RC.tok !== S.token) return; // data basi tidak menimpa data baharu
-        var changed = JSON.stringify(res) !== e.json;
+        var changed = rcJson(res) !== e.json;
+        if (action === 'dashboard.load') { S.years = res.years; S.sub = res.dashboard && res.dashboard.subscription; }
         rcPut(k, res);
         if (changed && seq === S.pageSeq && !pageBusy()) rerender();
       });
@@ -133,14 +151,14 @@
   var WQ = { pending: 0, tail: Promise.resolve(), waiters: [], failed: 0 };
   function wqPush(action, payload) {
     var tok = S.token;
-    rcTok(); rcDrop();
+    rcTok(); rcDrop(action);
     WQ.pending++; syncInd();
     var p = WQ.tail.then(function () {
       return API.call(action, typeof payload === 'function' ? payload() : payload, { token: tok, write: true });
     });
     WQ.tail = p.then(function () {}, function () {});
     WQ.tail.then(function () {
-      WQ.pending--; rcDrop(); syncInd();
+      WQ.pending--; rcDrop(action); syncInd();
       if (!WQ.pending) { var w = WQ.waiters; WQ.waiters = []; w.forEach(function (f) { f(); }); }
     });
     return p.then(function (res) { return checkRes(res, 0, true, tok); });
@@ -212,14 +230,23 @@
   if (CFG.ENV === 'DEV') window.__KARIS_TEST__ = Object.freeze({
     call: function (a, p, o) { return call(a, p, o); }, rcKeys: function () { return Object.keys(RC.map); },
     rcGet: function (a, p) { var e = RC.map[rcKey(a, p)]; return e ? JSON.parse(e.json) : null; },
-    gen: function () { return RC.gen; }, pending: function () { return WQ.pending; }, start: function (t) { startSession(t); }
+    gen: function () { return RC.gen; }, pending: function () { return WQ.pending; }, start: function (t) { startSession(t); },
+    idle: function (min) { S.lastAct = Date.now() - min * 60000; }, tick: function () { idleTick(); }, resume: function (min) { S.freshAt = Date.now() - min * 60000; onResume(); }, preloaded: function () { return PRE.done; }
   });
   // C2 — pramuat skrin biasa selepas log masuk (berturut, di latar; diteruskan walaupun pengguna menavigasi). Berhenti jika token bertukar.
   function preload() {
     var tok0 = S.token, list;
     var open = function (route) { return S.nav.some(function (m) { return m.route === route && m.state === 'OPEN'; }); };
-    if (S.me.role === 'SUPER_ADMIN') list = [['admin.teachers', saTeacherState], ['admin.payments', { status: saPayStatus }]];
-    else list = [open('borang') ? ['form.list', blPayload()] : null, open('kelas') ? ['class.list', { year: yearSel() }] : null].filter(Boolean);
+    if (!S.me || !tok0) return;
+    if (S.me.role !== 'SUPER_ADMIN') {
+      // P2: dua panggilan gabungan (kelas + borang + murid, kemudian bank). Pelayan menyemak setiap senarai seperti panggilan biasa.
+      var jimat = navigator.connection && navigator.connection.saveData; PRE.done = 0;
+      return preGroup([open('kelas') ? ['class.list', { year: yearSel() }] : null, open('borang') ? ['form.list', blPayload()] : null, open('senarai-murid') ? ['student.list', { year: yearSel() }] : null]).then(function () {
+        PRE.done = 1; if (jimat || !S.token || S.token !== tok0) return;
+        return preGroup([open('bank-aktiviti') ? ['bank.act.list', bkPayload('ACT')] : null, open('bank-lembaran-kerja') ? ['bank.ws.list', bkPayload('WS')] : null]).then(function () { PRE.done = 2; });
+      });
+    }
+    list = [['admin.teachers', saTeacherState], ['admin.payments', { status: saPayStatus }]];
     var next = function (i) {
       if (i >= list.length || !S.token || S.token !== tok0) return;
       var k = rcKey(list[i][0], list[i][1]);
@@ -232,6 +259,182 @@
     };
     rcTok(); next(0);
   }
+
+  var PRE = { done: 0 };
+  function preGroup(list) {
+    rcTok();
+    var tok = S.token, g;
+    list = list.filter(function (x) { if (!x) return false; x.k = rcKey(x[0], x[1]); return !RC.map[x.k] && !RC.fly[x.k]; });
+    if (!list.length || !tok) return Promise.resolve();
+    var all = whenIdle().then(function () { g = RC.gen; return API.call('preload.load', { calls: list.map(function (x) { return { a: x[0], p: x[1] }; }) }, { token: tok }); });
+    list.forEach(function (x, i) {
+      var me = RC.fly[x.k] = all.then(function (r) {
+        var v = r && r.ok && r.res && r.res[i];
+        if (RC.fly[x.k] === me) delete RC.fly[x.k];
+        if (!v || !v.ok || RC.tok !== tok || S.token !== tok || g !== RC.gen) return null; // tulisan berlaku atau sesi bertukar: buang
+        rcPut(x.k, v); return v;
+      });
+    });
+    return all.then(function () {});
+  }
+
+  // ------------------------------------------------------------ Peranti (Iterasi P1): kekal log masuk
+  // SATU-SATUNYA tempat localStorage digunakan. Hanya bagi sesi yang pelayan sahkan sebagai kekal (guru, bukan Super Admin).
+  var DEV_KEEP = 'karis.k', DEV_COPY = 'karis.d', DEV_REVOKE = 'karis.rv', COPY_VER = 1, COPY_MAX = 7 * 86400000; // PD-P-10: 7 hari
+  function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function lsSet(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  function devWipe() { lsSet(DEV_KEEP, null); lsSet(DEV_COPY, null); }
+  function mytDay(ms) { return new Date((ms || Date.now()) + 28800000).toISOString().slice(0, 10); }
+  /** Cincangan yang sama seperti dalam SESSION pelayan; tidak boleh digunakan untuk log masuk. */
+  function sessHash(tok) {
+    if (!(window.crypto && crypto.subtle)) return Promise.resolve('');
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode('karis-sess:' + tok)).then(function (b) {
+      return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    }, function () { return ''; });
+  }
+  function revAdd(h) { if (!h) return; var a = (lsGet(DEV_REVOKE) || []).filter(function (x) { return x !== h; }); a.push(h); lsSet(DEV_REVOKE, a.slice(-20)); }
+  function revDone(h) { var a = (lsGet(DEV_REVOKE) || []).filter(function (x) { return x !== h; }); lsSet(DEV_REVOKE, a.length ? a : null); }
+  /** Log keluar yang dibuat tanpa internet: pelayan dimaklumkan apabila talian kembali. */
+  function revFlush() {
+    var a = lsGet(DEV_REVOKE); if (!Array.isArray(a) || !a.length || navigator.onLine === false) return;
+    a.forEach(function (h) { API.call('auth.revoke', { h: h }).then(function (r) { if (r && r.ok) revDone(h); }); });
+  }
+  /** Simpan sesi baharu. keep = jawapan pelayan. Sesi lama pada peranti ini (jika ada) dibuang dan ditamatkan. */
+  function devStart(token, keep) {
+    setTimeout(revFlush, 3000); // cincangan yang tertinggal (tab ditutup sebelum pelayan menjawab)
+    var old = lsGet(DEV_KEEP);
+    if (old && old.t && old.t !== token) sessHash(old.t).then(function (h) { revAdd(h); revFlush(); });
+    if (!old || old.t !== token) { lsSet(DEV_COPY, null); if (!keep) lsSet(DEV_KEEP, null); } // kekal: kunci ditulis ganti terus, supaya tab lain tahu akaun bertukar
+    S.keep = !!keep; S.kid = ''; S.kh = '';
+    if (keep) {
+      S.kid = old && old.t === token ? old.id : API.uid();
+      if (lsSet(DEV_KEEP, { t: token, id: S.kid })) { store('karis.t', null); sessHash(token).then(function (h) { if (S.token === token) S.kh = h; }); return; }
+      S.keep = false; devWipe(); // storan disekat: sesi tab ini sahaja
+    }
+    store('karis.t', token);
+  }
+  /** Senarai putih salinan dashboard. Medan yang tidak dinamakan di sini TIDAK disimpan (cth. e-mel, nama pengguna, notis, mesej, catatan, murid). */
+  var CP_EL = { E1: 1, E2: 1, E3: 1, E4: 1 }, CP_SUB = { status: 1, packageId: 1, packageName: 1, startDate: 1, endDate: 1 }, CP_CLS = [{ id: 1, label: 1 }];
+  var CP_SPEC = {
+    me: { fullName: 1, role: 1 }, sub: CP_SUB,
+    nav: [{ key: 1, group: 1, label: 1, icon: 1, route: 1, feature: 1, state: 1, lockLabel: 1 }],
+    years: { current: 1, selected: 1, options: [{ year: 1, current: 1, active: 1, readOnly: 1, note: 1 }] },
+    dash: {
+      subscription: CP_SUB, pilot: 1, profile: { fullName: 1, schoolName: 1, state: 1, schoolLevel: 1 },
+      annualPlan: { locked: 1, year: 1, level: 1, total: 1, target: CP_EL, plans: [{ grade: 1, label: 1, status: 1, versionNo: 1, coverage: 1, byElement: CP_EL }] },
+      forms: { isCurrentYear: 1, today: 1, todayLabel: 1, canForm: 1, classCount: 1, todaySessions: [{ classId: 1, label: 1, time: 1, start: 1, practice: 1, form: { id: 1, status: 1 } }],
+        drafts: { count: 1, items: [{ id: 1, date: 1, label: 1, practice: 1, amend: 1 }] }, coverage: [{ grade: 1, label: 1, planned: 1, implemented: 1, total: 1 }] },
+      role: { pbkRole: 1, pbkRoleName: 1, canPrint: 1,
+        week: { locked: 1, notCurrent: 1, year: 1, holiday: 1, month: 1, week: 1, monthName: 1, range: { from: 1, to: 1 }, reserve: 1, basis: 1, confirmed: 1, hasPlans: 1, canForm: 1,
+          grades: [{ grade: 1, label: 1, classes: CP_CLS, items: [{ id: 1, code: 1, element: 1, text: 1, status: 1 }] }] },
+        month: { locked: 1, year: 1, currentMonth: 1, basis: 1, confirmed: 1, total: 1, target: CP_EL,
+          grades: [{ grade: 1, label: 1, implemented: 1, total: 1, byElement: CP_EL, months: [{ month: 1, planned: 1, done: 1, cells: [{ week: 1, holiday: 1, reserve: 1, items: [{ code: 1, status: 1 }] }] }] }] } }
+    }
+  };
+  function pick(o, spec) {
+    if (spec === 1) return o === null || /^(string|number|boolean)$/.test(typeof o) ? o : undefined;
+    if (o === null || o === undefined) return o;
+    if (Array.isArray(spec)) return Array.isArray(o) ? o.map(function (x) { return pick(x, spec[0]); }) : undefined;
+    var r = {}; Object.keys(spec).forEach(function (k) { if (Object.prototype.hasOwnProperty.call(o, k)) { var v = pick(o[k], spec[k]); if (v !== undefined) r[k] = v; } });
+    return r;
+  }
+  function copySave(d) {
+    if (!S.keep || !S.token || !d || !S.me || S.me.role !== 'TEACHER' || !S.years) return;
+    var k = lsGet(DEV_KEEP); if (!k || k.t !== S.token) return;
+    var c = pick({ me: S.me, nav: S.nav, years: S.years, sub: S.sub, dash: d }, CP_SPEC); c.v = COPY_VER; c.id = k.id; c.at = Date.now();
+    if (!lsSet(DEV_COPY, c)) lsSet(DEV_COPY, null);
+  }
+  function copyLoad(id) {
+    var c = lsGet(DEV_COPY); if (!c) return null;
+    var umur = Date.now() - c.at;
+    if (c.v !== COPY_VER || c.id !== id || !(umur >= -300000 && umur < COPY_MAX) || !c.me || c.me.role !== 'TEACHER' || !c.dash || !c.years || mytDay(c.at).slice(0, 4) !== mytDay().slice(0, 4)) { lsSet(DEV_COPY, null); return null; }
+    if (mytDay(c.at) !== mytDay()) { c.lama = true; if (c.dash.forms) c.dash.forms.todaySessions = null; if (c.dash.role) c.dash.role = { pbkRole: c.dash.role.pbkRole, lama: true }; } // hari lain: jadual dan minggu semalam tidak dipaparkan
+    return c;
+  }
+  /** Buka aplikasi dengan sesi kekal: salinan serta-merta, kemudian pelayan menyemak sesi dan mengemas kini di belakang. */
+  function startKept(k) {
+    S.token = k.t; devStart(k.t, true); rcTok();
+    var c = S.keep ? copyLoad(S.kid) : null;
+    if (c) {
+      S.me = c.me; S.nav = c.nav || []; S.years = c.years; S.sub = c.sub; S.dash = null; S.copy = { at: c.at, dash: c.dash };
+      renderShell(); go('dashboard', true);
+    } else app.innerHTML = '<div class="boot">' + UI.skeleton(4) + '</div>';
+    refreshSession();
+  }
+  var TRANSIENT = /^(NETWORK|OFFLINE|TIMEOUT|SERVER_UNAVAILABLE|LOCK_TIMEOUT|ERROR|MAINTENANCE|CONFIG)$/;
+  /** Muat semula kerangka dan dashboard. Kegagalan rangkaian TIDAK mengeluarkan guru: salinan kekal dan boleh dicuba semula. */
+  function refreshSession() {
+    var tok = S.token; if (!tok || S.refreshing) return; S.refreshing = tok; copyNote(''); rcTok(); var g = RC.gen;
+    API.call('session.load', {}, { token: tok }).then(function (res) {
+      if (S.refreshing === tok) S.refreshing = null;
+      if (tok !== S.token) return;
+      if (!res || !res.ok) {
+        if (res && res.code === 'SESSION_EXPIRED') return endSession('Sesi anda telah tamat. Sila log masuk semula.');
+        if (S.me && $('#shell')) return copyNote((res && res.message) || 'Sambungan gagal.');
+        return bootFail(res);
+      }
+      if (res.me.mustChange || res.privacy) { lsSet(DEV_COPY, null); S.copy = null; return enter(tok, res); }
+      if (!$('#shell') || !S.me) return enter(tok, res);
+      if (g !== RC.gen) return refreshSession(); // guru menyimpan sesuatu semasa menunggu: jawapan ini mungkin lapuk
+      var y0 = S.years && S.years.selected;
+      takeSession(res); renderNav(); renderYear();
+      if (y0 !== undefined && S.years && S.years.selected !== y0) rcDrop('');
+      if (res.dashboard) rcPut(rcKey('dashboard.load', {}), { ok: true, years: res.years, dashboard: res.dashboard });
+      S.copy = null; S.dash = null; copySave(res.dashboard);
+      var lukis = function () { if (tok !== S.token || S.route !== 'dashboard') return; if (pageBusy() || $('.rowmenu')) return setTimeout(lukis, 500); rerender(); };
+      lukis();
+      setTimeout(preload, 300);
+    });
+  }
+  function copyNote(err) {
+    var el = $('#cp-note'); if (!el || !S.copy) return;
+    el.innerHTML = 'Data setakat ' + esc(fmtTs(new Date(S.copy.at).toISOString())) + (err ? ' · belum dikemas kini: ' + esc(err) + ' <button type="button" class="linkbtn" id="cp-retry">Cuba semula</button>' : ' · mengemas kini…');
+    if (err) $('#cp-retry').onclick = function () { refreshSession(); };
+  }
+  function bootFail(res) {
+    authShell('<h1 class="h-auth">KARIS tidak dapat dimuatkan</h1><div class="alert warn" role="alert">' + esc((res && res.message) || 'Sambungan gagal. Semak internet anda dan cuba lagi.') + '</div><p class="small muted">Anda masih log masuk pada peranti ini.</p>' +
+      '<button class="btn primary block" type="button" id="bf-again">Cuba semula</button><div class="auth-links"><button class="linkbtn" id="bf-out">Log keluar</button></div>');
+    $('#bf-again').onclick = function () { S.boot = null; app.innerHTML = '<div class="boot">' + UI.skeleton(4) + '</div>'; refreshSession(); };
+    $('#bf-out').onclick = function () { logout(); };
+    S.boot = true;
+  }
+  /** Aplikasi dibuka semula daripada latar: data lebih lama daripada 30 minit atau hari telah bertukar → kemas kini. */
+  function onResume() { if (S.token && S.keep && S.me && $('#shell') && navigator.onLine !== false && (Date.now() - (S.freshAt || 0) > 1800000 || mytDay(S.freshAt) !== mytDay())) refreshSession(); }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { touch(); onResume(); } });
+  window.addEventListener('online', function () { revFlush(); if (S.boot && S.token && $('#bf-again')) $('#bf-again').click(); else if (S.copy) refreshSession(); });
+  // Tab lain pada peranti ini log keluar atau log masuk dengan akaun lain → tab ini turut menamatkan sesinya.
+  window.addEventListener('storage', function (e) {
+    if (!S.keep || !S.token || (e.key !== null && e.key !== DEV_KEEP)) return;
+    var k = lsGet(DEV_KEEP); if (k && k.t === S.token) return;
+    endSession(k ? 'Akaun lain telah log masuk pada peranti ini.' : 'Anda telah log keluar.', 'info');
+  });
+  /** PD-P-9: sesi kekal tidak log keluar selepas 60 minit tidak aktif, tetapi nama murid dibuang daripada memori dan skrin. */
+  function hasStudents() { return !!SM.d || Object.keys(RC.map).some(function (k) { return k.indexOf('student.') === 0; }); }
+  function purgeStudents() {
+    Object.keys(RC.map).forEach(function (k) { if (k.indexOf('student.') === 0) delete RC.map[k]; });
+    RC.gen++; PP = {}; SM.d = null; SM.q = ''; SM.id = '';
+    var pr = $('#print-root'); if (pr) pr.innerHTML = '';
+    if (S.route !== 'senarai-murid' && S.route !== 'profil-murid') return;
+    closeModal(); S.pageSeq++;
+    content('<div class="section empty" id="sm-purged">' + icon('menu-senarai-murid') + '<h2>Senarai murid disembunyikan</h2><p class="muted">KARIS tidak digunakan selama 60 minit, jadi nama murid dibuang daripada skrin ini.</p><button class="btn primary" type="button" id="sm-again">Muat semula</button></div>');
+    $('#sm-again').onclick = function () { go('senarai-murid'); };
+  }
+  /** Aktiviti pengguna. Tempoh tidak aktif disemak SEBELUM masa ditetapkan semula (peranti yang baru bangun daripada tidur). */
+  function touch(viaCall) {
+    var lama = S.token && Date.now() - S.lastAct > S.idleMin * 60000;
+    if (lama && !S.keep && !viaCall) { logout(true); return true; }
+    S.lastAct = Date.now();
+    if (!lama || !S.keep || !hasStudents()) return false;
+    var murid = S.route === 'senarai-murid' || S.route === 'profil-murid'; purgeStudents(); return murid;
+  }
+  function idleTick() {
+    if (!S.token || Date.now() - S.lastAct <= S.idleMin * 60000) return;
+    if (!S.keep) return logout(true);
+    if (hasStudents()) purgeStudents();
+  }
+  function isIos() { return /iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1); }
+  function isApp() { return navigator.standalone === true || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); }
+  var IOS_TIP = 'Pengguna iPhone dan iPad: pasang KARIS pada skrin utama (Safari → Kongsi → Tambah ke Skrin Utama), kemudian log masuk dalam aplikasi itu. Tanpa pemasangan, Safari memadam sesi selepas 7 hari KARIS tidak dibuka.';
 
   // ------------------------------------------------------------ Borang
   function field(o) {
@@ -320,7 +523,9 @@
       '<form id="login" novalidate><div class="form-alert hidden" role="alert"></div>' +
       field({ name: 'username', label: 'Nama pengguna', autocomplete: 'username', required: true }) +
       field({ name: 'password', label: 'Kata laluan', type: 'password', autocomplete: 'current-password', required: true }) +
-      '<button class="btn primary block" type="submit">Log masuk</button></form>' +
+      '<div class="field keep"><label class="chk" for="f-keep"><input type="checkbox" id="f-keep" name="keep" checked aria-describedby="f-keep-h"> <span>Kekal log masuk pada peranti ini</span></label><div class="hint" id="f-keep-h">Buang tanda jika komputer ini dikongsi.</div></div>' +
+      '<button class="btn primary block" type="submit">Log masuk</button></form><div id="login-wait" class="hidden" role="status"></div>' +
+      (isIos() && !isApp() ? '<p class="small muted ios-tip">' + esc(IOS_TIP) + '</p>' : '') +
       '<div class="auth-links"><button class="linkbtn" id="go-forgot">Lupa kata laluan?</button><button class="linkbtn" id="go-register">Daftar akaun guru</button></div>' +
       '<div class="install' + (deferredInstall ? '' : ' hidden') + '" id="install-wrap"><button class="btn" id="install-btn">Pasang aplikasi KARIS</button></div>');
     bindInstall();
@@ -328,10 +533,14 @@
     $('#go-register').onclick = function () { renderRegister(); };
     $('#f-username').focus();
     onSubmit($('#login'), function (d, form) {
-      return call('auth.login', { username: d.username, password: d.password, client: browserHint(), lite: true }).then(function (res) {
-        if (!res.ok) { showErrors(form, { ok: false, message: res.message }); $('#f-password').value = ''; return; }
+      // P2 (E-5): satu panggilan mengesahkan akaun DAN membawa dashboard. Borang disembunyikan semasa menunggu; ralat → borang kembali dengan nama pengguna.
+      var w = $('#login-wait'), lain = $all('.auth-links, .install, .ios-tip, .h-auth, .auth-card > .alert');
+      var tunggu = function (on) { form.classList.toggle('hidden', on); w.classList.toggle('hidden', !on); w.innerHTML = on ? '<p class="wait-t"><b>Mengesahkan akaun…</b></p>' + UI.skeleton(3) + '<p class="small muted">Biasanya 10–20 saat.</p>' : ''; lain.forEach(function (x) { x.classList.toggle('wait-hide', on); }); };
+      tunggu(true);
+      return call('auth.login', { username: d.username, password: d.password, client: browserHint(), keep: d.keep === true }).then(function (res) {
+        if (!res.ok) { tunggu(false); showErrors(form, { ok: false, message: res.message }); $('#f-password').value = ''; $('#f-password').focus(); return; }
         if (res.mfaRequired) return renderMfa(res.mfaToken);
-        startSession(res.token, res.session);
+        startSession(res.token, res.session, res.keep === true);
       });
     });
   }
@@ -457,22 +666,30 @@
   }
 
   // ------------------------------------------------------------ Sesi
-  function startSession(token, sess) {
-    S.token = token; store('karis.t', token);
+  function startSession(token, sess, keep) {
+    S.token = token; S.lastAct = Date.now(); devStart(token, keep);
     rcTok();
-    app.innerHTML = '<div class="spinner" aria-label="Memuatkan"></div>';
+    if (sess && sess.ok) return enter(token, sess);
+    app.innerHTML = '<div class="boot">' + UI.skeleton(4) + '</div>';
     // S2 (5C): respons log masuk membawa muatan session.load — tiada panggilan kedua.
-    (sess && sess.ok ? Promise.resolve(sess) : call('session.load', { lite: true })).then(function (res) {
-      if (!res.ok) return renderLogin(res.message, 'err');
-      S.me = res.me;
-      if (res.me.mustChange) return renderMustChange();
-      if (res.privacy) return privacyGate(res.privacy).then(function (ok) { if (ok) startSession(token); });
-      S.nav = res.nav || []; S.years = res.years || null; S.dash = res.dashboard; S.sub = res.sub || (res.dashboard && res.dashboard.subscription); S.idleMin = res.idleMinutes || 60;
-      S.lastAct = Date.now();
-      renderShell();
-      go(S.me.role === 'SUPER_ADMIN' ? 'sa-dashboard' : 'dashboard', true);
-      setTimeout(preload, res.dashboard ? 300 : 1500); // E-1: Dashboard dahulu, kemudian pramuat skrin lain
+    call('session.load', { lite: true }).then(function (res) {
+      if (res.ok) return enter(token, res);
+      if (TRANSIENT.test(res.code || '')) return bootFail(res); // talian: token kekal
+      endSession(res.message, 'err');
     }).catch(function () {});
+  }
+  function takeSession(res) {
+    S.me = res.me; S.nav = res.nav || []; S.years = res.years || null; S.sub = res.sub || (res.dashboard && res.dashboard.subscription); S.idleMin = res.idleMinutes || 60; S.freshAt = Date.now();
+  }
+  function enter(token, res) {
+    S.me = res.me; S.boot = null; S.copy = null;
+    if (res.me.mustChange) return renderMustChange();
+    if (res.privacy) { app.innerHTML = '<div class="boot">' + UI.skeleton(4) + '</div>'; return privacyGate(res.privacy).then(function (ok) { if (ok) startSession(token, null, S.keep); }); }
+    takeSession(res); S.dash = res.dashboard;
+    rcTok(); if (res.dashboard && S.me.role === 'TEACHER') rcPut(rcKey('dashboard.load', {}), { ok: true, years: res.years, dashboard: res.dashboard });
+    renderShell();
+    go(S.me.role === 'SUPER_ADMIN' ? 'sa-dashboard' : 'dashboard', true);
+    setTimeout(preload, res.dashboard ? 300 : 1500); // E-1: Dashboard dahulu, kemudian pramuat skrin lain
   }
   /** K44: notis privasi berubah → guru mesti membaca dan bersetuju sebelum meneruskan. Pelayan menolak semua tindakan lain sehingga itu. */
   var pvOpen = null;
@@ -515,8 +732,10 @@
   }
   function endSession(msg, kind) {
     var pg = $('#pv-gate'); if (pg) { pg.remove(); pvOpen = null; }
-    S.token = null; S.me = null; store('karis.t', null);
-    RC.map = {}; RC.tok = null; RC.gen++;
+    var k = lsGet(DEV_KEEP); if (k && k.t === S.token) devWipe(); // sesi tab lain (akaun lain) tidak disentuh
+    S.token = null; S.me = null; S.keep = false; S.copy = null; S.dash = null; S.kh = ''; S.boot = null; S.refreshing = null; store('karis.t', null);
+    RC.map = {}; RC.fly = {}; PP = {}; RC.tok = null; RC.gen++; SM.d = null; SM.q = ''; SM.id = '';
+    var pr = $('#print-root'); if (pr) pr.innerHTML = '';
     renderLogin(msg, kind || 'info');
   }
   function logout(auto) {
@@ -532,13 +751,19 @@
   function doLogout() {
     // E-3 (pengecualian diluluskan pemilik 23 Dis 2026): token dan data dalam memori dibuang serta-merta; pelayan menamatkan sesi di latar
     // (dicuba semula jika talian gagal; sesi yang tidak sempat ditamatkan luput sendiri selepas 60 minit). Tukar kata laluan kekal menunggu pelayan.
-    var tok = S.token;
+    // P1: sesi kekal tidak luput dalam 60 minit, jadi cincangannya disimpan sehingga pelayan mengesahkan sesi itu telah tamat (revFlush).
+    var tok = S.token, keep = S.keep, h = S.kh;
+    if (keep && h) revAdd(h);
     endSession('Anda telah log keluar.', 'ok');
-    bgSend('auth.logout', {}, tok);
+    var hp = !keep || h ? Promise.resolve(h) : sessHash(tok).then(function (x) { revAdd(x); return x; });
+    bgSend('auth.logout', {}, tok).then(function (r) { if (keep && r && (r.ok || r.code === 'SESSION_EXPIRED')) hp.then(revDone); });
   }
-  // Log keluar automatik selepas 60 minit tidak aktif (pelayan juga menguatkuasakan).
-  ['click', 'keydown', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, function () { S.lastAct = Date.now(); }, { passive: true }); });
-  setInterval(function () { if (S.token && Date.now() - S.lastAct > S.idleMin * 60000) logout(true); }, 30000);
+  // Log keluar automatik selepas 60 minit tidak aktif bagi sesi BIASA dan SA (pelayan juga menguatkuasakan). Sesi kekal: nama murid dibuang (PD-P-9).
+  ['click', 'keydown', 'touchstart'].forEach(function (ev) {
+    // Skrin baru sahaja diganti (log keluar atau nama murid dibuang): tekanan itu tidak diteruskan kepada butang lama.
+    document.addEventListener(ev, function (e) { if (touch() && ev !== 'touchstart') { e.preventDefault(); e.stopPropagation(); } }, { passive: ev === 'touchstart', capture: true });
+  });
+  setInterval(idleTick, 30000);
 
   // ------------------------------------------------------------ Kerangka + sidebar
   var GROUPS = {
@@ -879,10 +1104,11 @@
   var SUB_LABEL = UI.STATUS.sub; // peta lencana tunggal (js/ui.js)
   PAGES.dashboard = pageDashboard;
   function pageDashboard() {
-    var render = function (d) {
+    var render = function (d, salinan) {
+      if (!salinan) copySave(d);
       var sub = d.subscription, p = d.profile, sl = SUB_LABEL[sub.status] || [sub.status, ''];
       var yr = S.years ? S.years.options.filter(function (o) { return o.year === S.years.selected; })[0] : null;
-      content('<section class="hero"><h1>Selamat datang, ' + esc(p.fullName) + '</h1><p>' + esc(p.schoolName) + (p.state ? ' · ' + esc(p.state) : '') +
+      content((salinan ? '<p class="small muted cp-note" id="cp-note" role="status"></p>' : '') + '<section class="hero"><h1>Selamat datang, ' + esc(p.fullName) + '</h1><p>' + esc(p.schoolName) + (p.state ? ' · ' + esc(p.state) : '') +
         ' · Tahun ' + esc(S.years ? S.years.selected : '') + (yr && yr.readOnly ? ' (baca sahaja)' : '') + '</p></section>' +
         noticeCards(d.notices) +
         (d.pilot && sub.status !== 'ACTIVE' ? '<div class="alert info pkg-wait" role="status">' + esc(PKG_WAIT) + '</div>' : '') +
@@ -896,6 +1122,7 @@
         planCard(d.annualPlan) + formCards(d.forms) + shortcutCard(d.role) + '</div>' +
         (p.schoolVerification === 'UNVERIFIED' ? '<div class="alert info">Sekolah anda <b>belum disahkan</b> oleh Super Admin. Semua fungsi tetap boleh digunakan.</div>' : '') +
         '');
+      if (salinan) copyNote(S.refreshing ? '' : 'Sambungan gagal.');
       bindFormCards();
       bindRoleBlock(d.role);
       bindNoticeCards();
@@ -903,6 +1130,7 @@
       $all('[data-go]').forEach(function (b) { b.onclick = function () { go(b.dataset.go); }; });
     };
     if (S.dash) { var d = S.dash; S.dash = null; return render(d); }
+    if (S.copy) return render(S.copy.dash, true); // P1: salinan peranti sementara pelayan menjawab
     call('dashboard.load').then(function (res) { if (!res.ok) return errorBox(res); S.years = res.years; S.sub = res.dashboard && res.dashboard.subscription; renderYear(); render(res.dashboard); });
   }
 
@@ -969,11 +1197,22 @@
         field({ name: 'code', label: 'Kod 6 digit daripada e-mel baharu', extra: ' inputmode="numeric" maxlength="6"' }) +
         '<button class="btn primary" type="submit">Sahkan e-mel</button></form></div>' +
         '<div class="section"><h2>Tukar kata laluan</h2><p class="small muted">Selepas kata laluan ditukar, semua sesi ditamatkan dan anda perlu log masuk semula.</p>' + changePwForm() + '</div>' +
+        '<div class="section" id="peranti"><h2>Sesi dan peranti</h2><p>' + (S.keep ? 'Peranti ini <b>kekal log masuk</b>. Sesi tamat jika KARIS tidak dibuka selama 30 hari, atau selepas 90 hari.' : 'Peranti ini <b>tidak</b> kekal log masuk. Sesi tamat selepas 60 minit tidak aktif.') + '</p>' +
+        '<p class="small muted">Telefon hilang atau terlupa log keluar pada komputer lain? Tamatkan semua sesi akaun anda.</p><button class="btn" type="button" id="out-all">Log keluar semua peranti</button>' +
+        '<p class="small muted mt12">' + esc(IOS_TIP) + '</p></div>' +
         '<div class="section"><h2>Notis Privasi KARIS</h2><p class="small muted">' + (p.privacyVersion ? 'Anda telah bersetuju dengan Notis Privasi KARIS.' : 'Baca cara KARIS mengurus data anda.') + '</p>' +
         '<button class="btn sm" data-go="privasi">Baca Notis Privasi</button></div>');
       var version = p.version;
       bindGo();
       bindYearSetting();
+      $('#out-all').onclick = function () {
+        var b = this;
+        UI.confirm({ title: 'Log keluar semua peranti?', body: 'Semua sesi akaun anda ditamatkan, termasuk pada peranti ini. Anda perlu log masuk semula.', ok: 'Ya, log keluar semua' }).then(function (ok) {
+          if (!ok) return;
+          busy(b, true);
+          call('auth.logoutAll').then(function (r) { if (!r.ok) { busy(b, false); return toast(r.message || 'Sesi tidak dapat ditamatkan. Cuba lagi.'); } endSession('Semua peranti telah dilog keluar.', 'ok'); }).catch(function () {});
+        });
+      };
       var stSel = $('#f-state'); // 6B-a: Kumpulan A/B dipaparkan semula (PD-6B-5); pilihan dalam Profil = disahkan
       bindSchoolPicker({ action: 'school.search', states: f.states, getState: function () { return stSel.value; }, getLevel: function () { return $('#f-schoolLevel').value; },
         onPick: function (sc) { if (sc.state && stSel.value !== sc.state) stSel.value = sc.state; } });
@@ -1176,6 +1415,12 @@
           });
         });
       };
+      /** P1 (tambahan pemilik): telefon guru hilang → tamatkan sesi sahaja; akaun kekal aktif. */
+      var endSess = function (t) {
+        saConfirm({ title: 'Tamatkan semua sesi?', body: 'Tamatkan semua sesi ' + t.fullName + ' (' + t.username + ') pada semua peranti, termasuk peranti yang kekal log masuk? Akaun kekal aktif dan guru boleh log masuk semula dengan kata laluan yang sama.', ok: 'Ya, tamatkan' }, function () {
+          return call('admin.endSessions', { teacherId: t.id }, { write: true }).then(function (res) { if (res.ok) toast(res.count ? res.count + ' sesi ' + t.fullName + ' telah ditamatkan.' : 'Tiada sesi aktif bagi ' + t.fullName + '.'); return res; });
+        });
+      };
       var resetPw = function (t) {
         saConfirm({ title: 'Tetapkan semula kata laluan?', body: 'Tetapkan semula kata laluan ' + t.fullName + ' (' + t.username + ')? Kata laluan semasa tidak lagi sah, semua sesi guru ditamatkan serta-merta, dan kata laluan sementara dipaparkan sekali sahaja.', ok: 'Ya, tetapkan semula' }, function () {
           return call('admin.resetPassword', { teacherId: t.id }, { write: true }).then(function (res) {
@@ -1227,9 +1472,10 @@
             return [
               { label: 'Urus langganan', run: function () { saSubsFor = t.id; go('sa-langganan'); } },
               { label: 'Tetap semula kata laluan', run: function () { resetPw(t); } },
+              t.status === 'ACTIVE' ? { label: 'Tamatkan semua sesi', risky: true, run: function () { endSess(t); } } : null,
               t.status === 'ACTIVE' ? { label: 'Nyahaktif akaun', risky: true, run: function () { setStatus(t, 'DEACTIVATED'); } }
                 : { label: 'Aktifkan akaun', run: function () { setStatus(t, 'ACTIVE'); } }
-            ].concat(t.status === 'DEACTIVATED' ? [{ label: 'Padam kekal', risky: true, run: function () { delAcc(t); } }] : []);
+            ].filter(Boolean).concat(t.status === 'DEACTIVATED' ? [{ label: 'Padam kekal', risky: true, run: function () { delAcc(t); } }] : []);
           }
         }) + UI.pager({ page: r.page, pages: pages, total: r.total, unit: 'guru', prev: 'pprev', next: 'pnext' }) + '</div>');
       $('#tq').onsubmit = function (e) { e.preventDefault(); saTeacherState = { q: e.target.q.value, page: 1 }; go('sa-guru'); };
@@ -2214,8 +2460,9 @@
       out += '<div class="card fcard"><h3>' + icon('menu-rekod-pelaksanaan') + 'Sesi hari ini</h3>';
       if (!f.isCurrentYear) out += '<p class="small muted">Pilih tahun semasa untuk melihat sesi hari ini.</p>';
       else {
-        out += '<p class="small muted">' + esc(f.todayLabel) + '</p>';
-        if (!f.todaySessions || !f.todaySessions.length) {
+        out += f.todaySessions === null && S.copy ? '' : '<p class="small muted">' + esc(f.todayLabel) + '</p>';
+        if (f.todaySessions === null && S.copy) out += '<p class="small muted">Jadual hari ini sedang dikemas kini…</p>'; // salinan hari lain
+        else if (!f.todaySessions || !f.todaySessions.length) {
           out += '<p class="small">' + (f.classCount ? 'Tiada sesi dijadualkan hari ini.' : 'Belum ada kelas. Cipta kelas dan jadual sesi dahulu.') + '</p>' + (f.classCount ? '' : '<button class="btn sm" data-go="kelas">Pengurusan Kelas</button>');
         } else {
           out += f.todaySessions.map(function (x) {
@@ -2271,7 +2518,7 @@
   function stMark(st) { var x = DM_ST[st] || DM_ST.NONE; return '<span class="dm-st ' + x[2] + '"><span aria-hidden="true">' + x[0] + '</span> ' + x[1] + '</span>'; }
   function basisText(b) { return /^TAKWIM/.test(b || '') ? 'Ikut takwim disahkan' : 'Takwim belum disahkan: minggu dikira ikut tarikh'; }
   function roleTop(r) {
-    if (!r) return '';
+    if (!r || r.lama) return '';
     if (r.error) return '<div class="alert warn">' + esc(r.error) + '</div>';
     return r.pbkRole === 'GAB' ? weekCard(r.week) : monthSection(r);
   }
@@ -3449,10 +3696,14 @@
 
   PAGES['bank-aktiviti'] = function (m) { bkList('ACT', m); };
   PAGES['bank-lembaran-kerja'] = function (m) { bkList('WS', m); };
+  function bkPayload(type, offset) {
+    var f = BK[type].f;
+    return { year: yearSel(), level: f.level, grade: f.grade, element: f.element, value: f.value, practice: f.practice, contexts: f.contexts,
+      sources: f.sources, q: f.q, favOnly: !!f.favOnly, approach: f.approach, offset: offset || 0, limit: 24 };
+  }
   function bkList(type, m, append) {
     var B = BK[type]; B.m = m || B.m;
-    var f = B.f, payload = { year: yearSel(), level: f.level, grade: f.grade, element: f.element, value: f.value, practice: f.practice, contexts: f.contexts,
-      sources: f.sources, q: f.q, favOnly: !!f.favOnly, approach: f.approach, offset: append ? B.next : 0, limit: 24 };
+    var f = B.f, payload = bkPayload(type, append ? B.next : 0);
     call(type === 'WS' ? 'bank.ws.list' : 'bank.act.list', payload).then(function (r) {
       if (!r.ok) return r.code === 'ENTITLEMENT' ? lockedPage(B.m, r) : errorBox(r);
       if (!append) {
@@ -4331,6 +4582,8 @@
   if (CFG.ENV !== 'PROD') { var rb = $('#env-ribbon'); rb.textContent = CFG.ENV + ' · data rekaan'; rb.classList.remove('hidden'); }
 
   // ------------------------------------------------------------ Mula
-  var saved = load('karis.t');
-  if (saved) startSession(saved); else renderLogin();
+  var saved = load('karis.t'), kept = lsGet(DEV_KEEP);
+  if (saved) resumeTab(saved); else if (kept && /^[0-9a-f]{64}$/.test(kept.t)) startKept(kept); else renderLogin();
+  setTimeout(revFlush, 3000);
+  function resumeTab(t) { S.token = t; S.lastAct = Date.now(); rcTok(); app.innerHTML = '<div class="boot">' + UI.skeleton(4) + '</div>'; refreshSession(); }
 })();

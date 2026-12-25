@@ -1020,3 +1020,11 @@ h2:has(> svg.ic), h3:has(> svg.ic) { display: flex; align-items: center; gap: 8p
 
 label.chk { display: flex; align-items: flex-start; gap: 10px; min-height: 24px; cursor: pointer; }
 label.chk input[type=checkbox] { width: 20px; height: 20px; min-height: 0; flex: 0 0 20px; margin: 1px 0 0; }
+
+/* Iterasi P1: kekal log masuk, skrin menunggu log masuk, salinan dashboard */
+.field.keep { margin: 4px 0 16px; }
+.field.keep .hint { padding-left: 30px; }
+.wait-hide { display: none !important; }
+.wait-t { margin: 4px 0 12px; }
+.cp-note { margin: 0 0 10px; }
+.boot { max-width: 760px; margin: 0 auto; padding: 24px 16px; }

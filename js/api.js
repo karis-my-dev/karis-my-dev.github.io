@@ -1,7 +1,7 @@
 /**
  * KARIS — klien API (D4 dipinda: PWA → Apps Script Web App doPost).
  * - POST, Content-Type text/plain: permintaan "simple", tiada preflight CORS (Apps Script tidak menyokong OPTIONS).
- * - Token sesi dalam BADAN permintaan; tiada kuki (credentials: 'omit'). Token disimpan dalam sessionStorage sahaja.
+ * - Token sesi dalam BADAN permintaan; tiada kuki (credentials: 'omit'). Penyimpanan token: lihat bahagian "Peranti" dalam app.js.
  * - Satu panggilan bagi setiap skrin; cuba semula automatik LOCK_TIMEOUT (0.5/1/2/4 s + jitter; spike 5A).
  * - Respons bukan JSON (halaman ralat/kuota Google) → SERVER_UNAVAILABLE. Tiada sambungan → OFFLINE.
  * Tiada logik kebenaran di sini: UI bukan lapisan keselamatan (Blueprint 9.4).
