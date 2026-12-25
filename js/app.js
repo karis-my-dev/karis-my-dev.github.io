@@ -56,6 +56,7 @@
   function checkRes(res, seq, write, tok) {
     if (tok && tok !== S.token) return new Promise(function () {}); // E-3: jawapan sesi lama selepas log keluar segera tidak menyentuh sesi baharu
     if (res && res.code === 'SESSION_EXPIRED' && S.token) { endSession('Sesi anda telah tamat. Sila log masuk semula.'); throw res; }
+    takeBell(res);
     if (res && res.code === 'MUST_CHANGE_PASSWORD') { renderMustChange(); throw res; }
     if (res && res.code === 'PRIVACY_REQUIRED') { privacyGate().then(function (ok) { if (ok) toast('Terima kasih. Sila ulang tindakan tadi.'); }); throw res; }
     // Iterasi 3B: respons bacaan bagi halaman yang telah ditinggalkan tidak dipaparkan (elak kandungan halaman lain tertulis ganti).
@@ -77,6 +78,7 @@
   function rcKey(action, payload) { return action + '|' + JSON.stringify(payload || {}); }
   function rcTok() { if (RC.tok !== S.token) { RC.map = {}; RC.fly = {}; PP = {}; RC.tok = S.token; RC.gen++; } }
   function rcPut(k, res) {
+    takeBell(res);
     var now = Date.now(), n = 0;
     RC.map[k] = { res: res, json: rcJson(res), at: now, use: now };
     Object.keys(RC.map).sort(function (a, b) { return RC.map[b].use - RC.map[a].use; }).forEach(function (x) { n += RC.map[x].json.length; if (n > RC_MAX && x !== k) delete RC.map[x]; });
@@ -124,9 +126,10 @@
       return API.call(action, payload, { token: tok }).then(function (res) {
         e.busy = false; RC.reval--; syncInd();
         if (!res || !res.ok) { if (res && res.code === 'SESSION_EXPIRED' && tok && tok === S.token) endSession('Sesi anda telah tamat. Sila log masuk semula.'); return; }
+        takeBell(res);
         if (g !== RC.gen || RC.tok !== S.token) return; // data basi tidak menimpa data baharu
         var changed = rcJson(res) !== e.json;
-        if (action === 'dashboard.load') { S.years = res.years; S.sub = res.dashboard && res.dashboard.subscription; }
+        if (action === 'dashboard.load') { S.years = res.years; S.sub = res.dashboard && res.dashboard.subscription; subBar(); }
         rcPut(k, res);
         if (changed && seq === S.pageSeq && !pageBusy()) rerender();
       });
@@ -135,7 +138,7 @@
   /** Skrin sedang disunting atau dialog terbuka: jangan lukis semula (data baharu digunakan pada lawatan seterusnya). */
   function pageBusy() {
     var a = document.activeElement, c = $('#content');
-    return RT.dirty || BF.dirty || !!($('#modal-root') && $('#modal-root').firstChild) || !!$('.ui-confirm') ||
+    return RT.dirty || BF.dirty || !!($('#modal-root') && $('#modal-root').firstChild) || !!$('.ui-confirm') || !!$('.sens-dlg') || !!$('#bell-panel') ||
       !!(a && c && c.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
   }
   function rerender() {
@@ -246,7 +249,7 @@
         return preGroup([open('bank-aktiviti') ? ['bank.act.list', bkPayload('ACT')] : null, open('bank-lembaran-kerja') ? ['bank.ws.list', bkPayload('WS')] : null]).then(function () { PRE.done = 2; });
       });
     }
-    list = [['admin.teachers', saTeacherState], ['admin.payments', { status: saPayStatus }]];
+    list = [['admin.teachers', saTeacherState], ['admin.payments', { status: saPayStatus, page: saPayPage }]];
     var next = function (i) {
       if (i >= list.length || !S.token || S.token !== tok0) return;
       var k = rcKey(list[i][0], list[i][1]);
@@ -280,7 +283,7 @@
 
   // ------------------------------------------------------------ Peranti (Iterasi P1): kekal log masuk
   // SATU-SATUNYA tempat localStorage digunakan. Hanya bagi sesi yang pelayan sahkan sebagai kekal (guru, bukan Super Admin).
-  var DEV_KEEP = 'karis.k', DEV_COPY = 'karis.d', DEV_REVOKE = 'karis.rv', COPY_VER = 1, COPY_MAX = 7 * 86400000; // PD-P-10: 7 hari
+  var DEV_KEEP = 'karis.k', DEV_COPY = 'karis.d', DEV_REVOKE = 'karis.rv', COPY_VER = 2, COPY_MAX = 7 * 86400000; // PD-P-10: 7 hari
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
   function devWipe() { lsSet(DEV_KEEP, null); lsSet(DEV_COPY, null); }
@@ -314,13 +317,13 @@
     store('karis.t', token);
   }
   /** Senarai putih salinan dashboard. Medan yang tidak dinamakan di sini TIDAK disimpan (cth. e-mel, nama pengguna, notis, mesej, catatan, murid). */
-  var CP_EL = { E1: 1, E2: 1, E3: 1, E4: 1 }, CP_SUB = { status: 1, packageId: 1, packageName: 1, startDate: 1, endDate: 1 }, CP_CLS = [{ id: 1, label: 1 }];
+  var CP_EL = { E1: 1, E2: 1, E3: 1, E4: 1 }, CP_SUB = { status: 1, packageId: 1, packageName: 1, startDate: 1, endDate: 1, trial: 1 }, CP_CLS = [{ id: 1, label: 1 }];
   var CP_SPEC = {
     me: { fullName: 1, role: 1 }, sub: CP_SUB,
     nav: [{ key: 1, group: 1, label: 1, icon: 1, route: 1, feature: 1, state: 1, lockLabel: 1 }],
     years: { current: 1, selected: 1, options: [{ year: 1, current: 1, active: 1, readOnly: 1, note: 1 }] },
     dash: {
-      subscription: CP_SUB, pilot: 1, profile: { fullName: 1, schoolName: 1, state: 1, schoolLevel: 1 },
+      subscription: CP_SUB, payClosed: 1, profile: { fullName: 1, schoolName: 1, state: 1, schoolLevel: 1 },
       annualPlan: { locked: 1, year: 1, level: 1, total: 1, target: CP_EL, plans: [{ grade: 1, label: 1, status: 1, versionNo: 1, coverage: 1, byElement: CP_EL }] },
       forms: { isCurrentYear: 1, today: 1, todayLabel: 1, canForm: 1, classCount: 1, todaySessions: [{ classId: 1, label: 1, time: 1, start: 1, practice: 1, form: { id: 1, status: 1 } }],
         drafts: { count: 1, items: [{ id: 1, date: 1, label: 1, practice: 1, amend: 1 }] }, coverage: [{ grade: 1, label: 1, planned: 1, implemented: 1, total: 1 }] },
@@ -569,6 +572,7 @@
       if (!f.ok) return renderLogin(f.message, 'err');
       regForm = f;
       authShell('<h1 class="h-reg">Daftar akaun guru</h1>' +
+        (f.trialDays ? '<div class="alert info" id="reg-trial">Akaun baharu boleh menggunakan pakej Basic secara percuma selama ' + esc(f.trialDays) + ' hari. Tiada bayaran atau butiran bank diperlukan.</div>' : '') +
         '<form id="reg" novalidate><div class="form-alert hidden" role="alert"></div>' +
         '<div class="grid2">' +
         field({ name: 'username', label: 'Nama pengguna', autocomplete: 'username', hint: '4–30 aksara: huruf, nombor, titik, garis bawah', required: true }) +
@@ -602,7 +606,7 @@
         schoolPayload(d);
         return call('auth.register', d).then(function (res) {
           if (!res.ok) return showErrors(form, res);
-          renderLogin(res.pending ? 'Pendaftaran berjaya. Akaun anda menunggu kelulusan Super Admin.' : 'Pendaftaran berjaya. Sila log masuk.' + (f.pilot ? ' ' + PKG_WAIT : ''), 'ok');
+          renderLogin(res.pending ? 'Pendaftaran berjaya. Akaun anda menunggu kelulusan Super Admin.' + (f.trialDays ? ' Percubaan percuma ' + f.trialDays + ' hari bermula pada hari akaun diluluskan.' : '') : 'Pendaftaran berjaya. ' + (f.trialDays ? 'Percubaan percuma ' + f.trialDays + ' hari bermula hari ini. ' : '') + 'Sila log masuk.' + (f.payClosed && !f.trialDays ? ' ' + PKG_WAIT : ''), 'ok');
         });
       });
     });
@@ -679,7 +683,7 @@
     }).catch(function () {});
   }
   function takeSession(res) {
-    S.me = res.me; S.nav = res.nav || []; S.years = res.years || null; S.sub = res.sub || (res.dashboard && res.dashboard.subscription); S.idleMin = res.idleMinutes || 60; S.freshAt = Date.now();
+    S.me = res.me; S.nav = res.nav || []; S.years = res.years || null; S.sub = res.sub || (res.dashboard && res.dashboard.subscription); S.idleMin = res.idleMinutes || 60; S.freshAt = Date.now(); takeBell(res);
   }
   function enter(token, res) {
     S.me = res.me; S.boot = null; S.copy = null;
@@ -733,6 +737,7 @@
   function endSession(msg, kind) {
     var pg = $('#pv-gate'); if (pg) { pg.remove(); pvOpen = null; }
     var k = lsGet(DEV_KEEP); if (k && k.t === S.token) devWipe(); // sesi tab lain (akaun lain) tidak disentuh
+    bellReset(); $all('.sens-dlg').forEach(function (x) { x.remove(); });
     S.token = null; S.me = null; S.keep = false; S.copy = null; S.dash = null; S.kh = ''; S.boot = null; S.refreshing = null; store('karis.t', null);
     RC.map = {}; RC.fly = {}; PP = {}; RC.tok = null; RC.gen++; SM.d = null; SM.q = ''; SM.id = '';
     var pr = $('#print-root'); if (pr) pr.innerHTML = '';
@@ -787,8 +792,8 @@
       '</aside>' +
       '<div class="main"><header class="topbar">' +
       '<button class="iconbtn mobile-only" id="menubtn" aria-label="Buka menu" aria-controls="sidebar" aria-expanded="false">' + icon('util-menu') + '</button>' +
-      '<div class="title" id="pagetitle"></div>' + topUserMenu() +
-      '</header><div id="yearbar" class="yearbar" role="status" hidden></div><main class="content" id="content" tabindex="-1"></main></div></div>';
+      '<div class="title" id="pagetitle"></div>' + bellBtnHtml() + topUserMenu() +
+      '</header><div id="subbar" class="yearbar subbar" role="status" hidden></div><div id="yearbar" class="yearbar" role="status" hidden></div><main class="content" id="content" tabindex="-1"></main></div></div>';
     $('#logout').onclick = function () { logout(); };
     bindInstall();
     $('#railbtn').onclick = function () {
@@ -803,6 +808,7 @@
     $('#menubtn').onclick = function () { openDrawer(true); };
     renderNav();
     renderYear();
+    bellBind();
   }
   function openDrawer(on) {
     var sh = $('#shell'); if (!sh) return;
@@ -839,20 +845,135 @@
 
   function userCard() {
     var sub = S.sub;
-    var line = S.me.role === 'SUPER_ADMIN' ? 'Super Admin' : (sub && sub.packageName ? 'Pakej ' + sub.packageName : 'Tiada langganan aktif');
+    var line = S.me.role === 'SUPER_ADMIN' ? 'Super Admin' : (sub && sub.packageName ? 'Pakej ' + sub.packageName + (sub.status === 'EXPIRED' ? ' (tamat)' : sub.trial ? ' (percubaan)' : '') : 'Tiada langganan aktif');
     if (S.me.role !== 'SUPER_ADMIN' && S.years && S.years.selected) line += ' · ' + S.years.selected; // Iterasi 3B: tahun aktif
     var ini = String(S.me.fullName || '?').replace(/\(.*?\)/g, '').trim().split(/\s+/).filter(function (w) { return /^[A-Za-z]/.test(w) && !/^(bin|binti|a\/l|a\/p)$/i.test(w); })
       .slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || 'K';
     return '<div class="ucard" data-tip="' + esc(S.me.fullName) + ' · ' + esc(line) + '"><span class="avatar" aria-hidden="true">' + esc(ini) + '</span>' +
       '<span class="uinfo"><span class="uname">' + esc(S.me.fullName) + '</span><span class="usub">' + esc((S.me.username ? S.me.username + ' · ' : '') + line) + '</span></span></div>';
   }
+  // ------------------------------------------------------------ 10A: bar tamat pakej (Pelan Iterasi 10, 3.4). Pakej berbayar dan percubaan sama.
+  function subBar() {
+    var el = $('#subbar'); if (!el) return;
+    var s = S.me && S.me.role === 'TEACHER' ? S.sub : null, w = s && s.trial ? 'Percubaan' : 'Langganan', t = '';
+    if (s && s.status === 'ACTIVE' && s.daysLeft >= 0) t = w + ' anda tamat ' + (s.daysLeft === 0 ? 'hari ini' : s.daysLeft === 1 ? 'esok' : 'dalam ' + s.daysLeft + ' hari') + '.';
+    else if (s && s.status === 'EXPIRED') t = w + ' tamat. Anda masih boleh melihat dan mencetak data anda. Anda boleh memadam draf dan bahan ciptaan sendiri. Untuk memadam semua data, mohon pemadaman akaun melalui Hubungi kami.';
+    el.hidden = !t; if (el.dataset.t === t) return;
+    el.dataset.t = t; el.innerHTML = t ? '<span>' + esc(t) + '</span><button class="linkbtn" type="button" id="subbar-go">Lihat pakej</button>' : '';
+    if (t) $('#subbar-go').onclick = function () { go('pakej'); };
+  }
+
+  // ------------------------------------------------------------ 10B: loceng. Data datang bersama session.load / dashboard.load (tiada panggilan sendiri); memori sahaja.
+  var BELL = { d: null, ids: {}, timer: null };
+  function takeBell(res) { if (!res || !res.bell) return; var b = res.bell; delete res.bell; bellSet(b); }
+  function bellSet(b) {
+    b.items.forEach(function (x) { if (BELL.ids[x.id] && !x.read) { x.read = true; b.unread = Math.max(0, b.unread - 1); } }); // tanda yang masih dihantar
+    BELL.d = b; bellDraw();
+  }
+  function bellReset() { clearTimeout(BELL.timer); BELL = { d: null, ids: {}, timer: null }; bellClose(); }
+  function bellBtnHtml() { return '<button type="button" class="iconbtn bell" id="bell" aria-haspopup="dialog" aria-expanded="false" aria-label="Pemberitahuan">' + icon('util-notifikasi') + '<span class="bell-n" id="bell-n" hidden></span></button>'; }
+  function bellDraw() {
+    var b = $('#bell'), n = $('#bell-n'), u = BELL.d ? BELL.d.unread : 0; if (!b) return;
+    n.hidden = !u; n.textContent = u > 9 ? '9+' : String(u); b.setAttribute('aria-label', u ? 'Pemberitahuan: ' + u + ' belum dibaca' : 'Pemberitahuan');
+    if ($('#bell-panel')) bellPanel();
+  }
+  function bellBind() { var b = $('#bell'); b.onclick = function () { if ($('#bell-panel')) bellClose(true); else bellOpen(); }; bellDraw(); }
+  function bellClose(refocus) { var p = $('#bell-panel'); if (!p) return; p.remove(); var b = $('#bell'); if (b) { b.setAttribute('aria-expanded', 'false'); if (refocus) b.focus(); } }
+  function bellOpen() {
+    var p = document.createElement('div'); p.id = 'bell-panel'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Pemberitahuan'); p.tabIndex = -1;
+    document.body.appendChild(p); $('#bell').setAttribute('aria-expanded', 'true');
+    bellPanel(); p.style.top = Math.round($('#bell').getBoundingClientRect().bottom + 8) + 'px'; p.focus();
+  }
+  function bellPanel() {
+    var p = $('#bell-panel'), d = BELL.d, L = d ? d.items : [], f = p.contains(document.activeElement) && document.activeElement.dataset.b;
+    p.innerHTML = '<div class="bell-h"><b>Pemberitahuan</b>' + (d && d.unread ? '<button type="button" class="linkbtn" id="bell-all">Tandakan semua dibaca</button>' : '') + '</div>' +
+      (L.length ? '<div class="bell-l">' + L.map(function (x) { // teks biasa: pautan dalam mesej tidak boleh diklik
+        return '<button type="button" class="bell-i' + (x.read ? '' : ' unread') + '" data-b="' + esc(x.id) + '"><span class="bell-t">' + (x.read ? '' : '<span class="sr-only">Belum dibaca: </span>') + esc(x.title) + '</span>' + (x.text ? '<span class="bell-x">' + esc(x.text) + '</span>' : '') + '<span class="bell-d">' + esc(fmtTs(x.at)) + '</span></button>';
+      }).join('') + '</div>' + (d.total > L.length ? '<p class="small muted bell-f">' + L.length + ' daripada ' + d.total + ' dipaparkan.</p>' : '') : '<p class="muted bell-f">' + (d ? 'Tiada pemberitahuan.' : 'Memuatkan…') + '</p>');
+    $all('[data-b]', p).forEach(function (b) { b.onclick = function () { bellTap(L.filter(function (x) { return x.id === b.dataset.b; })[0]); }; if (f && f === b.dataset.b) b.focus(); });
+    var a = $('#bell-all'); if (a) a.onclick = bellAll;
+  }
+  function bellTap(x) {
+    if (!x.read) { x.read = true; BELL.d.unread = Math.max(0, BELL.d.unread - 1); BELL.ids[x.id] = 1; clearTimeout(BELL.timer); BELL.timer = setTimeout(bellFlush, 600); }
+    bellClose(); bellDraw();
+    var r = x.route === 'notis-privasi' ? 'privasi' : x.route; if (r) go(r);
+  }
+  function bellFlush() { var ids = Object.keys(BELL.ids); if (ids.length) bellSend({ ids: ids }, ids); }
+  function bellAll() {
+    var d = BELL.d, ids = d.items.filter(function (x) { return !x.read; }).map(function (x) { return x.id; }), n = d.unread;
+    d.items.forEach(function (x) { x.read = true; }); d.unread = 0; bellDraw(); $('#bell-panel').focus();
+    bellSend({ all: true, at: d.at }, ids, n);
+  }
+  /** Di latar, di luar gilir tulisan: tidak menahan navigasi dan tidak membuang cache. Gagal → item kembali "belum dibaca". */
+  function bellSend(payload, ids, n) {
+    var tok = S.token;
+    API.call('bell.read', payload, { token: tok, write: true }).then(function (r) {
+      if (tok !== S.token) return;
+      ids.forEach(function (i) { delete BELL.ids[i]; });
+      if (r && r.ok) return takeBell(r);
+      if (r && r.code === 'SESSION_EXPIRED') return endSession('Sesi anda telah tamat. Sila log masuk semula.');
+      BELL.d.items.forEach(function (x) { if (ids.indexOf(x.id) >= 0) x.read = false; });
+      BELL.d.unread += n === undefined ? ids.length : n; bellDraw(); toast('Tanda dibaca tidak disimpan. Cuba lagi.');
+    });
+  }
+  document.addEventListener('pointerdown', function (e) { if ($('#bell-panel') && !e.target.closest('#bell-panel, #bell')) bellClose(); }, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('#bell-panel')) { e.preventDefault(); e.stopPropagation(); bellClose(true); } }, true);
+  document.addEventListener('focusin', function (e) { if ($('#bell-panel') && !e.target.closest('#bell-panel, #bell')) bellClose(); });
+
+  // ------------------------------------------------------------ 10A: tindakan sensitif SA (kata laluan semula + kod e-mel). Pelayan yang menentukan bila kod diperlukan.
+  /** Hantar tindakan; CODE_REQUIRED → pop-up kod, kemudian tindakan yang SAMA dihantar semula dengan bukti. Pulang respons, atau { cancelled: true }. */
+  function sensCall(action, payload) {
+    return call(action, payload, { write: true }).then(function (r) { return r.code === 'CODE_REQUIRED' ? sensDialog(action, payload, r.message) : r; });
+  }
+  function sensDialog(action, payload, msg) {
+    return new Promise(function (resolve, reject) {
+      var back = document.activeElement, tk = '', pw = '', root = document.createElement('div'); root.className = 'modal-bg sens-dlg';
+      root.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="sens-t"><h2 id="sens-t">Sahkan tindakan ini</h2><p>' + esc(msg) + '</p><form id="sensf" novalidate autocomplete="off"><div class="form-alert hidden" role="alert"></div>' +
+        '<div id="sens-1">' + field({ name: 'sensPw', label: 'Kata laluan Super Admin', type: 'password', autocomplete: 'current-password' }) + '</div>' +
+        '<div id="sens-2" class="hidden"><p class="small" role="status">Kod 6 digit telah dihantar ke e-mel Super Admin. Kod sah 10 minit.</p>' + field({ name: 'sensCode', label: 'Kod 6 digit', autocomplete: 'one-time-code', extra: ' inputmode="numeric" maxlength="6"' }) + '<button type="button" class="linkbtn" id="sens-re">Minta kod baharu</button></div>' +
+        '<div class="modal-actions"><button type="button" class="btn" id="sens-no">Batal</button><button type="submit" class="btn primary" id="sens-go">Hantar kod</button></div></form></div>';
+      document.body.appendChild(root);
+      var q = function (s) { return root.querySelector(s); }, form = q('#sensf');
+      var end = function (v, bad) { document.removeEventListener('keydown', key, true); pw = ''; root.remove(); if (back && document.contains(back)) back.focus(); if (bad) reject(v); else resolve(v); };
+      var key = function (e) {
+        if (!document.contains(root)) return document.removeEventListener('keydown', key, true);
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return end({ cancelled: true }); }
+        if (e.key !== 'Tab') return;
+        var f = $all('input,button', root).filter(function (x) { return !x.disabled && x.offsetParent; }), a = f[0], z = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+      };
+      document.addEventListener('keydown', key, true);
+      var step = function (n) { q('#sens-1').classList.toggle('hidden', n !== 1); q('#sens-2').classList.toggle('hidden', n !== 2); var b = q('#sens-go'); b.dataset.label = n === 1 ? 'Hantar kod' : 'Sahkan'; b.textContent = b.dataset.label; q(n === 1 ? '#f-sensPw' : '#f-sensCode').focus(); };
+      q('#sens-no').onclick = function () { end({ cancelled: true }); };
+      q('#sens-re').onclick = function () { tk = ''; pw = ''; q('#f-sensPw').value = ''; q('#f-sensCode').value = ''; showErrors(form, null); step(1); };
+      onSubmit(form, function () {
+        showErrors(form, null);
+        if (!tk) {
+          pw = q('#f-sensPw').value;
+          if (!pw) return Promise.resolve(showErrors(form, { errors: { sensPw: 'Masukkan kata laluan.' } }));
+          return call('admin.codeRequest', { action: action, payload: payload, password: pw }, { write: true }).then(function (r) {
+            if (!r.ok) return showErrors(form, r.code === 'AUTH_FAILED' ? { errors: { sensPw: r.message } } : r);
+            tk = r.token; setTimeout(function () { step(2); }, 0);
+          }, function (e) { end(e, true); });
+        }
+        var code = q('#f-sensCode').value.trim();
+        if (!/^\d{6}$/.test(code)) return Promise.resolve(showErrors(form, { errors: { sensCode: 'Masukkan kod 6 digit.' } }));
+        return call(action, Object.assign({}, payload, { auth: { token: tk, code: code, password: pw } }), { write: true }).then(function (r) {
+          if (r.code === 'CODE_INVALID') return showErrors(form, { errors: { sensCode: r.message } });
+          end(r);
+        }, function (e) { end(e, true); });
+      });
+      q('#f-sensPw').focus();
+    });
+  }
+
   /** 6B-b (tambahan 2): laluan kedua untuk Log keluar — menu akaun di bar atas (semua saiz skrin). */
   function topUserMenu() {
     var ini = (userCard().match(/class="avatar"[^>]*>([^<]*)</) || [])[1] || 'K';
     var items = (S.me.role === 'SUPER_ADMIN' ? [] : [{ label: 'Profil Guru', run: function () { go('profil'); } }]).concat([{ label: 'Log keluar', run: function () { logout(); } }]);
     return '<span class="top-user">' + UI.menu(items, '', { aria: 'Menu akaun: ' + S.me.fullName, cls: 'top-umenu', inner: '<span class="avatar" aria-hidden="true">' + ini + '</span>' }) + '</span>';
   }
-  function isSoon(m) { var r = String(m.route || ''); return r.indexOf('modul/') === 0 || r.indexOf('sa-akan-datang/') === 0 || r === 'bantuan'; }
+  function isSoon(m) { var r = String(m.route || ''); return r.indexOf('modul/') === 0 || r.indexOf('sa-akan-datang/') === 0 || (r === 'bantuan' && !CFG.HELP); }
 
   // Tooltip (mod kuncup, label dipotong). Elemen tetap supaya tidak dipotong oleh skrol sidebar; tiada gaya sebaris dalam HTML.
   var tipEl = null;
@@ -984,6 +1105,7 @@
   function renderYear() {
     var bar = $('#yearbar');
     var uc = $('.ucard'); if (uc && S.me) uc.outerHTML = userCard();
+    subBar();
     if (!bar) return;
     var y = S.years, opt = y ? y.options.filter(function (o) { return o.year === y.selected; })[0] : null;
     if (!y || !y.current || y.selected === y.current) { bar.hidden = true; bar.innerHTML = ''; return; }
@@ -1074,7 +1196,7 @@
     S.route = route; S.pageSeq++;
     histSync(route);
     if (window.__KARIS_PERF__) window.__KARIS_PERF__.nav.push({ route: route, seq: S.pageSeq, t0: Date.now(), ready: null });
-    openDrawer(false); hideFly();
+    openDrawer(false); hideFly(); bellClose();
     renderNav();
     var pg = pageOf(route);
     $('#pagetitle').textContent = pg.m ? pg.m.label : '';
@@ -1088,7 +1210,7 @@
   }
   function pageOf(route) {
     var m = S.nav.concat([HELP_ITEM]).filter(function (x) { return x.route === route || (x.key === 'SA_SETTINGS' && (route === 'sa-tetapan' || route === 'sa-sekolah' || route === 'sa-takwim')); })[0];
-    var key = route.indexOf('modul/') === 0 ? 'modul' : (route.indexOf('sa-akan-datang/') === 0 || route === 'bantuan' ? 'sa-soon' : route);
+    var key = route.indexOf('modul/') === 0 ? 'modul' : (route.indexOf('sa-akan-datang/') === 0 || (route === 'bantuan' && !CFG.HELP) ? 'sa-soon' : route);
     return { m: m, fn: PAGES[key] || pageMissing };
   }
   function content(html) {
@@ -1111,11 +1233,11 @@
       content((salinan ? '<p class="small muted cp-note" id="cp-note" role="status"></p>' : '') + '<section class="hero"><h1>Selamat datang, ' + esc(p.fullName) + '</h1><p>' + esc(p.schoolName) + (p.state ? ' · ' + esc(p.state) : '') +
         ' · Tahun ' + esc(S.years ? S.years.selected : '') + (yr && yr.readOnly ? ' (baca sahaja)' : '') + '</p></section>' +
         noticeCards(d.notices) +
-        (d.pilot && sub.status !== 'ACTIVE' ? '<div class="alert info pkg-wait" role="status">' + esc(PKG_WAIT) + '</div>' : '') +
+        (d.payClosed && !/^(ACTIVE|EXPIRED)$/.test(sub.status) ? '<div class="alert info pkg-wait" role="status">' + esc(PKG_WAIT) + '</div>' : '') +
         roleTop(d.role) +
         '<div class="cards">' +
-        '<div class="card"><h3>' + icon('menu-pakej-langganan') + 'Langganan</h3><p><span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span> ' + esc(sub.packageName || '') + '</p>' +
-        (sub.endDate ? '<p class="small muted">Tamat: ' + fmtDate(sub.endDate) + '</p>' : '<p class="small muted">' + (d.pilot ? 'Menunggu pengaktifan pakej oleh pentadbir.' : 'Fungsi berbayar dikunci sehingga pembayaran disahkan.') + '</p>') +
+        '<div class="card"><h3>' + icon('menu-pakej-langganan') + 'Langganan</h3><p><span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span> ' + esc(sub.packageName || '') + (sub.trial ? ' · Percubaan percuma' : '') + '</p>' +
+        (sub.endDate ? '<p class="small muted">Tamat: ' + fmtDate(sub.endDate) + '</p>' : '<p class="small muted">' + (d.payClosed ? 'Menunggu pengaktifan pakej oleh pentadbir.' : 'Pilih pakej untuk mula menggunakan semua fungsi.') + '</p>') +
         '<button class="btn sm" data-go="pakej">Lihat pakej</button></div>' +
         '<div class="card"><h3>' + icon('menu-profil-guru') + 'Profil</h3><p class="small">Tahap: <b>' + (p.schoolLevel === 'SM' ? 'Sekolah Menengah' : 'Sekolah Rendah') + '</b></p>' +
         '<button class="btn sm" data-go="profil">Kemas kini profil</button></div>' +
@@ -1275,53 +1397,112 @@
 
   // ------------------------------------------------------------ Guru: Pakej dan Pembayaran
   var PAY_LABEL = UI.STATUS.pay;
+  function subRowStatus(s, today) { return s.adminStatus !== 'ACTIVE' ? s.adminStatus : s.end < today ? 'EXPIRED' : s.start > today ? 'UPCOMING' : 'ACTIVE'; }
+  function contactHtml(r) { return r.supportEmail ? '<p class="small">Hubungi kami: <b>' + esc(r.supportEmail) + '</b></p>' : ''; }
+  var PAY_SAFE = 'Bayar hanya kepada akaun yang dipaparkan di sini. KARIS tidak akan meminta anda membayar ke akaun lain melalui loceng, mesej atau e-mel.';
   PAGES.pakej = function () {
     call('sub.load').then(function (r) {
       if (!r.ok) return errorBox(r);
-      var c = r.current, sl = SUB_LABEL[c.status] || [c.status, ''];
-      content('<div class="section"><h2>Langganan semasa</h2><p><span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span> ' + esc(c.packageName) +
-        (c.endDate ? ' · ' + fmtDate(c.startDate) + ' hingga ' + fmtDate(c.endDate) : '') + '</p>' +
-        (c.status !== 'ACTIVE' && r.paymentEnabled ? '<p class="small muted">Anda masih boleh log masuk, melihat profil dan menghantar bukti pembayaran. Fungsi berbayar dikunci di pelayan sehingga pembayaran disahkan.</p>' : '') + '</div>' +
-        '<div class="section"><h2>Pakej</h2><p class="small muted">Basic, Medium dan Premium: harga setahun dan fungsi setiap pakej.</p>' +
-        '<button class="btn" type="button" id="pkg-view">Lihat pakej dan harga</button></div>' +
-        (r.paymentEnabled ? '<div class="section"><h2>Arahan pembayaran</h2><div class="notice pre nomax">' + esc(r.instructions) + '</div></div>' +
-        '<div class="section"><h2>Hantar bukti pembayaran</h2><form id="pay" novalidate><div class="form-alert hidden" role="alert"></div><div class="grid2">' +
-        field({ name: 'packageId', label: 'Pakej', type: 'select', placeholder: 'Pilih pakej', options: r.packages.filter(function (p) { return !p.comingSoon; }).map(function (p) { return { value: p.id, label: p.name + ' — ' + rm(p.price) }; }), required: true }) +
-        field({ name: 'amount', label: 'Amaun dibayar (RM)', type: 'number', extra: ' step="0.01" min="0.01"', required: true }) +
-        field({ name: 'paymentDate', label: 'Tarikh bayaran', type: 'date', extra: ' max="' + esc(r.today) + '"', required: true }) +
-        field({ name: 'transactionRef', label: 'Rujukan transaksi', hint: 'Jangan masukkan nombor akaun atau kad penuh', extra: ' maxlength="100"', required: true }) +
-        '</div><div class="field"><label for="f-file">Bukti (PNG, JPEG atau PDF; maksimum 5 MB)</label><input id="f-file" name="file" type="file" accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"><div class="error" id="f-file-err"></div></div>' +
-        '<button class="btn primary" type="submit">Hantar bukti</button></form></div>'
-        : (c.status !== 'ACTIVE' ? '<div class="alert info pkg-wait" role="status">' + esc(PKG_WAIT) + '</div>' : '')) +
-        '<div class="section"><h2>Sejarah langganan</h2>' + UI.table({ caption: 'Sejarah langganan', empty: 'Tiada langganan.', rows: r.subscriptions, mob: function (s) { return { t: esc(s.packageName), s: [esc(fmtDate(s.start)) + ' – ' + esc(fmtDate(s.end))], b: UI.badge('sub', s.adminStatus) }; }, cols: [
-          { label: 'Pakej', w: 30, html: function (s) { return esc(s.packageName); } },
+      S.sub = r.current; subBar();
+      var c = r.current, sl = SUB_LABEL[c.status] || [c.status, ''], a = r.application, sale = r.packages.filter(function (p) { return p.onSale; });
+      var apply = !r.paymentEnabled ? (!/^(ACTIVE|EXPIRED)$/.test(c.status) ? '<div class="alert info pkg-wait" role="status">' + esc(PKG_WAIT) + '</div>' : '')
+        : a ? applyHtml(a, r)
+        : '<div class="section"><h2>Langgan atau perbaharui</h2><p class="small muted">Pilih pakej untuk melihat amaun tepat, tarikh mula dan tarikh tamat sebelum memohon.</p><div class="pkg-cards">' + sale.map(function (p) {
+          return '<section class="pkg-card"><h3>' + esc(p.name) + '</h3><div class="pkg-price">' + rm(p.price) + ' <span class="small muted">/ ' + esc(p.months) + ' bulan</span></div><button type="button" class="btn primary mt10" data-apply="' + esc(p.id) + '" aria-label="Pilih pakej ' + esc(p.name) + '">Pilih</button></section>'; }).join('') + '</div></div>';
+      content('<div class="section"><h2>Langganan semasa</h2><p><span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span> ' + esc(c.packageName) + (c.trial ? ' · Percubaan percuma' : '') +
+        (c.endDate ? ' · ' + fmtDate(c.startDate) + ' hingga ' + fmtDate(c.endDate) : '') + '</p></div>' + apply +
+        '<div class="section"><h2>Perbandingan pakej</h2><p class="small muted">Basic, Medium dan Premium: harga setahun dan fungsi setiap pakej.</p>' +
+        '<button class="btn" type="button" id="pkg-view">Lihat pakej dan harga</button>' + (r.paymentEnabled ? ' <button class="btn" type="button" id="terms-view">Baca Terma Perkhidmatan</button>' : '') + '</div>' +
+        '<div class="section"><h2>Sejarah langganan</h2>' + UI.table({ caption: 'Sejarah langganan', empty: 'Tiada langganan.', rows: r.subscriptions, mob: function (s) { return { t: esc(s.packageName) + (s.trial ? ' (percubaan)' : ''), s: [esc(fmtDate(s.start)) + ' – ' + esc(fmtDate(s.end))], b: UI.badge('sub', subRowStatus(s, r.today)) }; }, cols: [
+          { label: 'Pakej', w: 30, html: function (s) { return esc(s.packageName) + (s.trial ? ' <span class="small muted">(percubaan)</span>' : ''); } },
           { label: 'Tempoh', html: function (s) { return '<span class="nowrap">' + esc(fmtDate(s.start)) + '</span> – <span class="nowrap">' + esc(fmtDate(s.end)) + '</span>'; } },
-          { label: 'Status', w: 20, html: function (s) { return UI.badge('sub', s.adminStatus); } }] }) + '</div>');
+          { label: 'Status', w: 20, html: function (s) { return UI.badge('sub', subRowStatus(s, r.today)); } }] }) + '</div>');
       $('#pkg-view').onclick = function () { pkgModal(r.packages); };
-      var pk = $('#f-packageId');
-      if (!pk) return;
-      pk.onchange = function () { var p = r.packages.filter(function (x) { return x.id === pk.value; })[0]; if (p) $('#f-amount').value = p.price.toFixed(2); };
-      onSubmit($('#pay'), function (d, form) {
-        var file = $('#f-file').files[0];
-        if (!file) return showErrors(form, { ok: false, errors: { file: 'Pilih fail bukti.' } });
-        if (file.size > 5 * 1024 * 1024) return showErrors(form, { ok: false, errors: { file: 'Saiz fail maksimum 5 MB.' } });
-        return readB64(file).then(function (b64) {
-          delete d.file;
-          d.file = { name: file.name, b64: b64 };
-          return call('pay.submit', d, { write: true });
-        }).then(function (res) {
-          if (!res.ok) return showErrors(form, res);
-          toast('Bukti dihantar. Status: Menunggu semakan.'); go('pembayaran');
+      if ($('#terms-view')) $('#terms-view').onclick = function () {
+        call('pay.terms').then(function (t) {
+          if (!t.ok) return toast(t.message || 'Terma tidak dapat dimuatkan.');
+          openModal('<h2>Terma Perkhidmatan</h2>' + (t.label ? '<p class="small"><span class="badge warn">' + esc(t.label) + '</span></p>' : '') + '<div class="notice pre privacy-box" tabindex="0" role="region" aria-label="Terma Perkhidmatan">' + esc(t.text) + '</div><div class="modal-actions"><button type="button" class="btn" id="mclose">Tutup</button></div>', true);
+          $('#mclose').onclick = closeModal;
+        });
+      };
+      $all('[data-apply]').forEach(function (b) { b.onclick = function () { busy(b, true); applyModal(b.dataset.apply).then(function () { busy(b, false); }); }; });
+      if (a) applyBind(a);
+    });
+  };
+  /** Permohonan aktif: Menunggu bukti → arahan bank + borang bukti; Menunggu semakan → status sahaja. */
+  function applyHtml(a, r) {
+    var wait = a.status === 'PENDING';
+    return '<div class="section" id="apply"><h2>Permohonan anda</h2><p>' + UI.badge('pay', a.status) + '</p><dl class="kv"><dt>Pakej</dt><dd>' + esc(a.packageName) + (a.kindLabel ? ' · ' + esc(a.kindLabel) : '') + '</dd>' +
+      '<dt>Amaun</dt><dd><b>' + rm(a.amount) + '</b></dd><dt>Kod rujukan</dt><dd><b class="refcode" id="ap-ref">' + esc(a.refCode) + '</b> <button type="button" class="btn sm" id="ap-copy">Salin</button></dd>' +
+      (wait ? '<dt>Tarikh bayaran</dt><dd>' + esc(fmtDate(a.paymentDate)) + '</dd>' : '<dt>Amaun sah hingga</dt><dd>' + esc(fmtDate(a.until)) + '</dd>') + '</dl>' +
+      (wait ? '<p>Bukti anda sedang disemak. Semakan biasanya mengambil masa 1 hingga 3 hari bekerja. Keputusan dipaparkan dalam loceng dan Status Pembayaran.</p>'
+        : '<h3 class="h-sub">1. Buat pindahan bank</h3><p>Pindahkan <b>' + rm(a.amount) + '</b> dan masukkan kod <b>' + esc(a.refCode) + '</b> dalam ruangan rujukan pindahan.</p><div class="notice pre nomax" id="ap-ins">' + esc(r.instructions) + '</div><p class="small muted">' + esc(PAY_SAFE) + '</p>' +
+        '<h3 class="h-sub">2. Hantar bukti pembayaran</h3><form id="pay" novalidate><div class="form-alert hidden" role="alert"></div><div class="grid2">' +
+        field({ name: 'paymentDate', label: 'Tarikh bayaran', type: 'date', extra: ' max="' + esc(r.today) + '"', required: true }) +
+        field({ name: 'transactionRef', label: 'Rujukan transaksi bank', hint: 'Seperti pada bukti anda. Jika panjang, masukkan 8 digit terakhir sahaja.', extra: ' maxlength="100"', required: true }) +
+        '</div><div class="field"><label for="f-file">Bukti (PNG, JPEG atau PDF; maksimum 5 MB)</label><input id="f-file" name="file" type="file" accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"><div class="error" id="f-file-err"></div></div>' +
+        '<p class="small muted">Jangan masukkan nombor kad, kata laluan bank atau kod TAC. Kami tidak akan memintanya.</p><button class="btn primary" type="submit">Hantar bukti</button></form>') +
+      contactHtml(r) + '<p class="mt12"><button type="button" class="btn" id="ap-cancel">Batalkan permohonan</button></p></div>';
+  }
+  function applyBind(a) {
+    $('#ap-copy').onclick = function () { copyText(a.refCode); };
+    $('#ap-cancel').onclick = function () { payCancel(a, 'pakej'); };
+    if (!$('#pay')) return;
+    onSubmit($('#pay'), function (d, form) {
+      var file = $('#f-file').files[0];
+      if (!file) return Promise.resolve(showErrors(form, { ok: false, errors: { file: 'Pilih fail bukti.' } }));
+      if (file.size > 5 * 1024 * 1024) return Promise.resolve(showErrors(form, { ok: false, errors: { file: 'Saiz fail maksimum 5 MB.' } }));
+      return readB64(file).then(function (b64) {
+        return call('pay.submit', { paymentId: a.id, paymentDate: d.paymentDate, transactionRef: d.transactionRef, file: { b64: b64 } }, { write: true });
+      }).then(function (res) {
+        if (!res.ok) return showErrors(form, res);
+        toast('Bukti dihantar. Status: Menunggu semakan.'); go('pembayaran');
+      });
+    });
+  }
+  function copyText(t) {
+    var gagal = function () { toast('Tidak dapat disalin. Tekan lama pada kod untuk menyalinnya.'); };
+    if (!navigator.clipboard) return gagal();
+    navigator.clipboard.writeText(t).then(function () { toast('Disalin: ' + t); }, gagal);
+  }
+  function payCancel(p, back) {
+    UI.confirm({ title: 'Batalkan permohonan?', body: 'Batalkan permohonan ' + p.packageName + ' (' + p.refCode + ')? Jika wang telah dipindahkan, jangan batalkan; hantar bukti atau hubungi kami.', ok: 'Ya, batalkan', cancel: 'Tidak' }).then(function (ok) {
+      if (!ok) return;
+      call('pay.cancel', { paymentId: p.id }, { write: true }).then(function (r) { if (!r.ok) toast(r.message || 'Permohonan tidak dapat dibatalkan.'); else toast('Permohonan dibatalkan.'); go(back); });
+    });
+  }
+  /** Amaun tepat dan tarikh dikira pelayan; terma dipaparkan jika belum dipersetujui atau telah berubah (nombor versi tidak dipaparkan). */
+  function applyModal(id, note) {
+    return call('pay.quote', { packageId: id }).then(function (r) {
+      if (!r.ok) return toast(r.message || 'Amaun tidak dapat dikira.');
+      return (r.termsDue ? call('pay.terms') : Promise.resolve(null)).then(function (t) {
+        if (t && !t.ok) return toast(t.message || 'Terma tidak dapat dimuatkan.');
+        var q = r.quote;
+        openModal('<h2>Mohon pakej ' + esc(q.packageName) + '</h2>' + (note ? '<div class="alert warn" role="alert">' + esc(note) + '</div>' : '') + '<dl class="kv"><dt>Jenis</dt><dd>' + esc(q.kindLabel) + '</dd><dt>Amaun</dt><dd><b>' + rm(q.amount) + '</b></dd>' +
+          '<dt>Mula</dt><dd>' + (q.startsOnApproval ? 'Hari bayaran diluluskan' : esc(fmtDate(q.start))) + '</dd><dt>Tamat</dt><dd>' + esc(fmtDate(q.end)) + (q.startsOnApproval && q.kind !== 'UPGRADE' ? ' <span class="small muted">(jika diluluskan hari ini)</span>' : '') + '</dd></dl>' +
+          (q.kind === 'UPGRADE' ? '<p class="small">Anda membayar beza harga bagi baki ' + esc(q.remaining) + ' hari. Tarikh tamat anda tidak berubah.</p>' : '') +
+          (q.currentOnly ? '<div class="alert info">Naik taraf ini hanya terpakai kepada tempoh semasa. Tempoh pembaharuan yang telah dibayar kekal dengan pakej asal.</div>' : '') +
+          '<form id="apf" novalidate><div class="form-alert hidden" role="alert"></div>' +
+          (t ? '<h3 class="h-sub">Terma Perkhidmatan</h3>' + (t.label ? '<p class="small"><span class="badge warn">' + esc(t.label) + '</span></p>' : '') + '<div class="notice pre privacy-box" tabindex="0" role="region" aria-label="Terma Perkhidmatan">' + esc(t.text) + '</div>' +
+            '<div class="field check mt12"><input type="checkbox" id="f-termsAccepted" name="termsAccepted"><label for="f-termsAccepted">Saya telah membaca dan bersetuju dengan Terma Perkhidmatan.</label></div><div class="error" id="f-termsAccepted-err"></div>' : '') +
+          '<p class="small muted">Amaun ini sah selama ' + esc(q.validDays) + ' hari selepas anda memohon.</p>' +
+          '<div class="modal-actions"><button type="button" class="btn" id="mclose">Batal</button><button type="submit" class="btn primary">Mohon</button></div></form>', !!t);
+        $('#mclose').onclick = closeModal;
+        onSubmit($('#apf'), function (d, form) {
+          return call('pay.apply', { packageId: id, amount: q.amount, termsAccepted: d.termsAccepted === true }, { write: true }).then(function (x) {
+            if (!x.ok) { if (x.code === 'CONFLICT' && /Amaun/.test(x.message || '')) return applyModal(id, x.message); return showErrors(form, x); }
+            closeModal(); toast('Permohonan diterima. Kod rujukan: ' + x.refCode); go('pakej');
+          });
         });
       });
     });
-  };
+  }
   /** 6C-A: kad pakej dalam pop-up. Senarai fungsi dijana pelayan daripada matriks pakej (PACKAGE_FEATURE) + sidebar (NAV_MENU).
-   *  Harga dipaparkan walaupun PAYMENT_ENABLED = Tidak (keputusan pemilik 6C; meminda 6B-b C1). */
+   *  PD-10-24: pakej yang suis "Dijual"-nya tertutup memaparkan "—"; pelayan tidak menghantar harganya. */
   function pkgModal(list) {
     openModal('<h2>Pakej dan harga</h2><p class="small muted">Harga setahun. Dashboard dan Akaun tersedia untuk semua guru.</p><div class="pkg-cards">' + (list || []).map(function (p) {
-      return '<section class="pkg-card' + (p.comingSoon ? ' soon' : '') + '"><h3>' + esc(p.name) + (p.comingSoon ? ' <span class="badge">Akan datang</span>' : '') + '</h3>' +
-        '<div class="pkg-price">' + rm(p.price) + ' <span class="small muted">/ ' + esc(p.months) + ' bulan</span></div>' +
+      return '<section class="pkg-card' + (p.onSale ? '' : ' soon') + '"><h3>' + esc(p.name) + (p.onSale ? '' : ' <span class="badge">Akan datang</span>') + '</h3>' +
+        '<div class="pkg-price">' + (p.onSale ? rm(p.price) + ' <span class="small muted">/ ' + esc(p.months) + ' bulan</span>' : '<span aria-label="Harga belum ditetapkan">—</span>') + '</div>' +
         (p.features || []).map(function (g) {
           return '<h4>' + esc((GROUPS[g.group] || [g.group])[0]) + '</h4><ul>' + g.items.map(function (i) { return '<li>' + esc(i.label) + (i.soon ? ' <span class="badge">Akan datang</span>' : '') + '</li>'; }).join('') + '</ul>';
         }).join('') + '</section>';
@@ -1340,17 +1521,37 @@
   PAGES.pembayaran = function () {
     call('sub.load').then(function (r) {
       if (!r.ok) return errorBox(r);
-      content('<div class="section"><div class="toolbar"><h2 class="flex1">Status pembayaran</h2><button class="btn sm" data-go="pakej">Hantar bukti baharu</button></div>' +
-        UI.table({ caption: 'Status pembayaran', empty: 'Belum ada bukti pembayaran.', rows: r.payments, mob: function (p) { return { t: esc(p.packageName) + ' · ' + rm(p.amount), s: ['Bayaran ' + esc(fmtDate(p.paymentDate))], b: UI.badge('pay', p.status) }; }, cols: [
-          { label: 'Pakej', w: 22, html: function (p) { return UI.cell(esc(p.packageName), 'Dihantar <span class="nowrap">' + esc(fmtTs(p.submittedAt)) + '</span>', { }); } },
-          { label: 'Amaun', w: 12, num: true, html: function (p) { return rm(p.amount); } },
-          { label: 'Tarikh bayar', w: 14, prio: 2, html: function (p) { return '<span class="nowrap">' + esc(fmtDate(p.paymentDate)) + '</span>'; } },
-          { label: 'Rujukan', w: 16, prio: 3, html: function (p) { return UI.clamp(p.ref); } },
-          { label: 'Status', w: 14, html: function (p) { return UI.badge('pay', p.status); } },
-          { label: 'Catatan', prio: 2, html: function (p) { return p.note ? UI.clamp(p.note) : '<span class="muted">—</span>'; } }] }) + '</div>');
-      $all('[data-go]').forEach(function (b) { b.onclick = function () { go(b.dataset.go); }; });
+      var acts = function (p) {
+        return [p.receiptNo ? { label: 'Cetak resit', run: function () { receipt(p); } } : null, p.receiptNo && !isPhone() ? { label: 'Muat turun PDF resit', run: function () { receipt(p, true); } } : null,
+          p.status === 'AWAITING_PROOF' ? { label: 'Hantar bukti', run: function () { go('pakej'); } } : null,
+          /^(AWAITING_PROOF|PENDING)$/.test(p.status) ? { label: 'Batalkan permohonan', risky: true, run: function () { payCancel(p, 'pembayaran'); } } : null];
+      };
+      var amt = function (p) { return rm(p.received === null ? p.amount : p.received); };
+      content('<div class="section"><div class="toolbar"><h2 class="flex1">Status pembayaran</h2><button class="btn sm" data-go="pakej">Pakej Langganan</button></div>' +
+        UI.table({ caption: 'Status pembayaran', empty: 'Belum ada permohonan.', rows: r.payments, label: function (p) { return p.packageName + ' ' + p.refCode; }, actions: acts, mob: function (p) { return { t: esc(p.packageName) + ' · ' + amt(p), s: [esc(p.refCode), p.note ? esc(p.note) : ''], b: UI.badge('pay', p.status) }; }, cols: [
+          { label: 'Pakej', w: 24, html: function (p) { return UI.cell(esc(p.packageName) + (p.kindLabel ? ' · ' + esc(p.kindLabel) : ''), 'Dimohon <span class="nowrap">' + esc(fmtDate(mytDay(Date.parse(p.submittedAt)))) + '</span>', { }); } },
+          { label: 'Amaun', w: 12, num: true, html: function (p) { return amt(p); } },
+          { label: 'Kod rujukan', w: 14, prio: 2, html: function (p) { return p.refCode ? '<span class="nowrap">' + esc(p.refCode) + '</span>' : UI.clamp(p.ref); } },
+          { label: 'Status', w: 20, html: function (p) { return UI.cell(UI.badge('pay', p.status), p.receiptNo ? 'Resit <span class="nowrap">' + esc(p.receiptNo) + '</span>' : ''); } },
+          { label: 'Catatan', prio: 2, html: function (p) { return p.note ? UI.clamp(p.note) : '<span class="muted">—</span>'; } }] }) + contactHtml(r) + '</div>');
+      bindGo();
     });
   };
+  /** Resit satu halaman (A4), dijana daripada data pelayan. Tiada fail disimpan. */
+  function receipt(p, pdf) {
+    toast('Menyediakan resit…');
+    call('pay.receipt', { paymentId: p.id }).then(function (r) {
+      if (!r.ok) return toast(r.message || 'Resit tidak dapat dimuatkan.');
+      var x = r.receipt, root = $('#print-root'), row = function (k, v) { return '<tr><th scope="row">' + k + '</th><td>' + esc(v) + '</td></tr>'; };
+      if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
+      root.innerHTML = '<div class="rb-doc rs-doc"><div class="rs-top"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="44" height="44"><div><h1 class="rs-h">RESIT PEMBAYARAN</h1><p class="rs-no">No. resit: ' + esc(x.no) + '</p></div></div>' +
+        (x.voided ? '<p class="rs-void">BATAL</p>' : '') + '<table class="rs-t"><tbody>' + row('Tarikh resit', fmtDate(x.date)) + row('Diterima daripada', x.teacherName) + row('Pakej', x.packageName) + row('Tempoh langganan', fmtDate(x.start) + ' hingga ' + fmtDate(x.end)) +
+        row('Jenis', x.kindLabel) + row('Tarikh bayaran', fmtDate(x.paymentDate)) + row('Kaedah', x.method) + (x.refCode ? row('Kod rujukan', x.refCode) : '') + '</tbody></table>' +
+        '<p class="rs-amt"><span>Jumlah diterima</span><b>' + rm(x.amount) + '</b></p><p class="rs-iss">Dikeluarkan oleh: ' + esc(x.issuer) + '</p>' +
+        '<div class="rb-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="12" height="12"> Dijana melalui KARIS</div></div>';
+      doPrint('rb', pdfName(['Resit', x.no]), pdf);
+    });
+  }
 
   // ------------------------------------------------------------ Guru: modul belum dibina (entitlement di pelayan)
   // C3 / PD-5C-3 (Iterasi 5C): skrin "akan datang" tiada data — status kunci daripada nav (dikira pelayan dalam session.load).
@@ -1371,7 +1572,8 @@
   PAGES['sa-dashboard'] = function () {
     var render = function (d) {
       var bs = d.teachers.byStatus || {};
-      content('<section class="hero"><h1>Dashboard Super Admin</h1><p>' + (CFG.ENV === 'DEV' ? 'Persekitaran DEV · data rekaan sahaja' : 'Persekitaran ' + esc(CFG.ENV)) + '</p></section><div class="cards">' +
+      content('<section class="hero"><h1>Dashboard Super Admin</h1><p>' + (CFG.ENV === 'DEV' ? 'Persekitaran DEV · data rekaan sahaja' : 'Persekitaran ' + esc(CFG.ENV)) + '</p></section>' +
+        (d.bankChangedAt ? '<div class="alert err" id="sa-bank" role="alert"><b>Butiran bank ditukar pada ' + esc(fmtTs(d.bankChangedAt)) + '.</b> Jika bukan anda, tukar kata laluan dan semak arahan pembayaran dalam Tetapan Sistem dengan segera.</div>' : '') + '<div class="cards">' +
         '<div class="card"><h3>' + icon('sa-pengurusan-akaun-guru') + 'Guru</h3><p class="kpi">' + d.teachers.total + '</p><p class="small muted">Aktif ' + (bs.ACTIVE || 0) + ' · Menunggu ' + (bs.PENDING || 0) + ' · Nyahaktif ' + (bs.DEACTIVATED || 0) + ' · Digantung ' + (bs.SUSPENDED || 0) + '</p></div>' +
         '<div class="card"><h3>' + icon('sa-pengesahan-pembayaran') + 'Pembayaran menunggu</h3><p class="kpi">' + d.pendingPayments + '</p><button class="btn sm" data-go="sa-pembayaran">Semak</button></div>' +
         '<div class="card"><h3>' + icon('sa-pengurusan-langganan') + 'Langganan aktif</h3><p class="kpi">' + d.activeSubs + '</p><p class="small muted">' + d.expiringSoon + ' tamat dalam 30 hari</p></div>' +
@@ -1442,7 +1644,7 @@
           openModal('<h2>Padam akaun secara kekal?</h2><form id="delf" novalidate autocomplete="off"><div class="form-alert hidden" role="alert"></div>' +
             '<p><b>' + esc(r.fullName) + '</b> (' + esc(r.username) + ')</p><ul>' + r.counts.map(function (c) { return '<li>' + esc(tcase1(c.label)) + ': ' + c.n + '</li>'; }).join('') + '</ul>' +
             (r.activeSub ? '<div class="alert warn">Langganan ' + esc(r.activeSub.packageName) + ' masih aktif hingga ' + esc(fmtDate(r.activeSub.endDate)) + '. Langganan ini turut dipadam.</div>' : '') +
-            '<div class="alert err">Tindakan ini tidak boleh dibatalkan. Semua data guru ini akan dipadam secara kekal. Guru perlu mendaftar semula untuk menggunakan KARIS.</div>' +
+            '<div class="alert err">Tindakan ini tidak boleh dibatalkan. Semua data guru ini akan dipadam secara kekal. Guru perlu mendaftar semula untuk menggunakan KARIS. Rekod bayaran minimum disimpan mengikut keperluan cukai.</div>' +
             field({ name: 'username', label: 'Taip nama pengguna guru ini untuk mengesahkan', extra: ' autocapitalize="none" spellcheck="false"', autocomplete: 'off' }) +
             '<div class="modal-actions"><button type="button" class="btn" id="delno">Batal</button><button type="submit" class="btn danger" id="delgo" disabled>Padam kekal</button></div></form>');
           $('#delno').onclick = closeModal;
@@ -1464,13 +1666,14 @@
             { label: 'Guru', w: 30, html: function (t) { return UI.cell(esc(t.fullName), esc(t.username) + ' · <span title="' + esc(t.email) + '">' + esc(t.email) + '</span>', { clamp: true, title: t.fullName }); } },
             { label: 'Sekolah', w: 25, prio: 2, html: function (t) { return UI.cell(UI.school(t.school), esc(t.level)); } },
             { label: 'Status', w: 15, html: function (t) { return UI.badge('account', t.status) + (t.locked ? ' ' + UI.badge('account', 'LOCKED') : ''); } },
-            { label: 'Langganan', w: 20, html: function (t) { var b = UI.badge('sub', t.sub); return UI.cell(b + (t.packageName ? ' ' + esc(t.packageName) : ''), t.endDate ? 'hingga <span class="nowrap">' + esc(fmtDate(t.endDate)) + '</span>' : ''); } },
+            { label: 'Langganan', w: 20, html: function (t) { var b = UI.badge('sub', t.sub); return UI.cell(b + (t.packageName ? ' ' + esc(t.packageName) + (t.trial ? ' (percubaan)' : '') : ''), t.endDate ? 'hingga <span class="nowrap">' + esc(fmtDate(t.endDate)) + '</span>' : ''); } },
             { label: 'Log masuk terakhir', w: 15, prio: 3, html: function (t) { return '<span class="small nowrap">' + esc(t.lastLogin ? fmtDate(t.lastLogin) : 'Belum pernah') + '</span>'; } }
           ],
           actions: function (t) {
             if (t.status === 'DELETING') return [];
             return [
               { label: 'Urus langganan', run: function () { saSubsFor = t.id; go('sa-langganan'); } },
+              t.status === 'ACTIVE' ? { label: 'Hantar mesej', run: function () { MSG.to = { id: t.id, name: t.fullName }; go('sa-mesej'); } } : null,
               { label: 'Tetap semula kata laluan', run: function () { resetPw(t); } },
               t.status === 'ACTIVE' ? { label: 'Tamatkan semua sesi', risky: true, run: function () { endSess(t); } } : null,
               t.status === 'ACTIVE' ? { label: 'Nyahaktif akaun', risky: true, run: function () { setStatus(t, 'DEACTIVATED'); } }
@@ -1505,6 +1708,7 @@
       var pkOpts = r.packages.filter(function (p) { return p.grantable !== false; }).map(function (p) { return { value: p.id, label: p.name + ' (' + rm(p.price) + ')' }; });
       var pkName = function (id) { var x = r.packages.filter(function (p) { return p.id === id; })[0]; return x ? x.name : id; };
       var editSub = function (x) {
+        if (/^(REPLACED|PENDING)$/.test(x.adminStatus)) return toast(x.adminStatus === 'REPLACED' ? 'Langganan ini telah diganti dan tidak boleh diubah.' : 'Percubaan ini bermula apabila akaun diluluskan.');
         $('#subformtitle').textContent = 'Ubah langganan';
         $('#f-packageId').value = x.packageId; $('#f-adminStatus').value = x.adminStatus; $('#f-startDate').value = x.start; $('#f-endDate').value = x.end;
         $('#f-subscriptionId').value = x.id; $('#f-version').value = x.version; $('#subformtitle').scrollIntoView({ block: 'start' }); $('#f-packageId').focus();
@@ -1512,11 +1716,11 @@
       content('<div class="section"><div class="toolbar"><h2 class="flex1">' + esc(r.teacher.fullName) + '</h2><button class="btn sm" id="other">Guru lain</button></div>' +
         '<p>' + UI.badge('sub', c.status) + ' ' + esc(c.packageName) + (c.endDate ? ' <span class="nowrap">hingga ' + esc(fmtDate(c.endDate)) + '</span>' : '') + '</p>' +
         UI.table({ caption: 'Sejarah langganan guru', empty: 'Tiada langganan.', rows: r.subscriptions, label: function (x) { return pkName(x.packageId); }, primary: function (x) { editSub(x); },
-          mob: function (x) { return { t: esc(pkName(x.packageId)), s: [esc(fmtDate(x.start)) + ' – ' + esc(fmtDate(x.end))], b: UI.badge('sub', x.adminStatus) }; }, cols: [
-          { label: 'Pakej', w: 20, html: function (x) { return esc(pkName(x.packageId)); } },
-          { label: 'Tempoh', w: 30, html: function (x) { return '<span class="nowrap">' + esc(fmtDate(x.start)) + '</span> – <span class="nowrap">' + esc(fmtDate(x.end)) + '</span>'; } },
+          mob: function (x) { return { t: esc(pkName(x.packageId)) + (x.trial ? ' (percubaan)' : ''), s: [x.start ? esc(fmtDate(x.start)) + ' – ' + esc(fmtDate(x.end)) : ''], b: UI.badge('sub', x.adminStatus) }; }, cols: [
+          { label: 'Pakej', w: 20, html: function (x) { return esc(pkName(x.packageId)) + (x.trial ? ' <span class="small muted">(percubaan)</span>' : ''); } },
+          { label: 'Tempoh', w: 30, html: function (x) { return !x.start ? '<span class="muted">—</span>' : '<span class="nowrap">' + esc(fmtDate(x.start)) + '</span> – <span class="nowrap">' + esc(fmtDate(x.end)) + '</span>'; } },
           { label: 'Status', w: 15, html: function (x) { return UI.badge('sub', x.adminStatus); } }],
-          actions: function (x) { return [{ label: 'Ubah langganan', run: function () { editSub(x); } }]; } }) + '</div>' +
+          actions: function (x) { return /^(REPLACED|PENDING)$/.test(x.adminStatus) ? [] : [{ label: 'Ubah langganan', run: function () { editSub(x); } }]; } }) + '</div>' +
         '<div class="section"><h2 id="subformtitle">Tetapkan langganan baharu</h2><form id="subf" novalidate><div class="form-alert hidden" role="alert"></div><div class="grid2">' +
         field({ name: 'packageId', label: 'Pakej', type: 'select', placeholder: 'Pilih pakej', options: pkOpts }) +
         field({ name: 'adminStatus', label: 'Status', type: 'select', value: 'ACTIVE', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'SUSPENDED', label: 'Digantung' }, { value: 'CANCELLED', label: 'Dibatalkan' }] }) +
@@ -1543,32 +1747,55 @@
     });
   };
 
-  var saPayStatus = 'PENDING';
+  var saPayStatus = 'PENDING', saPayPage = 1;
   PAGES['sa-pembayaran'] = function () {
-    call('admin.payments', { status: saPayStatus }).then(function (r) {
+    call('admin.payments', { status: saPayStatus, page: saPayPage }).then(function (r) {
       if (!r.ok) return errorBox(r);
+      saPayPage = r.page;
+      var beza = function (p) { return p.received !== null && p.received !== p.amount; }, flags = function (p) {
+        return (p.dupRef ? '<span class="badge err">Rujukan berulang</span>' : '') + (p.plan && p.plan.block ? '<span class="badge err">Tidak boleh diluluskan</span>' : '') + (beza(p) ? '<span class="badge warn">Amaun berbeza</span>' : '');
+      };
       content('<div class="section"><div class="toolbar"><h2 class="flex1">Pengesahan pembayaran</h2><select id="pst" aria-label="Tapis status">' +
-        ['PENDING', 'APPROVED', 'REJECTED', 'ALL'].map(function (s) { return '<option value="' + s + '"' + (s === saPayStatus ? ' selected' : '') + '>' + (s === 'ALL' ? 'Semua' : (PAY_LABEL[s] || [s])[0]) + '</option>'; }).join('') + '</select></div>' +
+        ['PENDING', 'AWAITING_PROOF', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'VOID', 'ALL'].map(function (s) { return '<option value="' + s + '"' + (s === saPayStatus ? ' selected' : '') + '>' + (s === 'ALL' ? 'Semua' : (PAY_LABEL[s] || [s])[0]) + '</option>'; }).join('') + '</select></div>' +
         UI.table({ caption: 'Bukti pembayaran', empty: 'Tiada rekod.', rows: r.rows, label: function (p) { return p.teacherName; }, primary: function (p) { reviewPayment(p); },
-          mob: function (p) { return { t: esc(p.teacherName), s: [rm(p.amount), esc(fmtDate(p.paymentDate)), esc(p.packageName)], b: (p.amount !== p.expected ? '<span class="badge warn">Harga berbeza</span>' : '') + UI.badge('pay', p.status) }; }, cols: [
-          { label: 'Guru', w: 24, html: function (p) { return UI.cell(esc(p.teacherName), 'Dihantar <span class="nowrap">' + esc(fmtTs(p.submittedAt)) + '</span>', { clamp: true, title: p.teacherName }); } },
-          { label: 'Pakej', w: 12, prio: 2, html: function (p) { return esc(p.packageName); } },
-          { label: 'Amaun', w: 12, num: true, html: function (p) { return rm(p.amount) + (p.amount !== p.expected ? '<span class="c-sub"><span class="badge warn">Harga ' + rm(p.expected) + '</span></span>' : ''); } },
-          { label: 'Tarikh bayar', w: 14, prio: 3, html: function (p) { return '<span class="nowrap">' + esc(fmtDate(p.paymentDate)) + '</span>'; } },
-          { label: 'Rujukan', w: 14, prio: 3, html: function (p) { return UI.clamp(p.ref); } },
-          { label: 'Status', html: function (p) { return UI.badge('pay', p.status) + (p.note ? '<span class="c-sub clamp2" title="' + esc(p.note) + '">' + esc(p.note) + '</span>' : ''); } }],
-          actions: function (p) { return [{ label: p.status === 'PENDING' ? 'Semak bukti' : 'Lihat bukti', run: function () { reviewPayment(p); } }]; } }) + '</div>');
-      $('#pst').onchange = function (e) { saPayStatus = e.target.value; go('sa-pembayaran'); };
+          mob: function (p) { return { t: esc(p.teacherName), s: [rm(p.amount), esc(p.refCode), esc(p.packageName)], b: flags(p) + UI.badge('pay', p.status) }; }, cols: [
+          { label: 'Guru', w: 26, html: function (p) { return UI.cell(esc(p.teacherName), 'Dimohon <span class="nowrap">' + esc(fmtTs(p.submittedAt)) + '</span>', { clamp: true, title: p.teacherName }); } },
+          { label: 'Pakej', w: 16, prio: 2, html: function (p) { return UI.cell(esc(p.packageName), esc(p.kindLabel)); } },
+          { label: 'Amaun', w: 12, num: true, html: function (p) { return rm(p.amount) + (beza(p) ? '<span class="c-sub">Diterima ' + rm(p.received) + '</span>' : ''); } },
+          { label: 'Kod rujukan', w: 14, prio: 2, html: function (p) { return p.refCode ? '<span class="nowrap">' + esc(p.refCode) + '</span>' : '<span class="muted">—</span>'; } },
+          { label: 'Tarikh bayar', w: 12, prio: 3, html: function (p) { return p.paymentDate ? '<span class="nowrap">' + esc(fmtDate(p.paymentDate)) + '</span>' : '<span class="muted">—</span>'; } },
+          { label: 'Status', html: function (p) { return UI.badge('pay', p.status) + ' ' + flags(p) + (p.note ? '<span class="c-sub clamp2" title="' + esc(p.note) + '">' + esc(p.note) + '</span>' : ''); } }],
+          actions: function (p) { return [{ label: p.status === 'PENDING' ? 'Semak bukti' : 'Lihat butiran', run: function () { reviewPayment(p); } }]; } }) +
+        UI.pager({ page: r.page, pages: Math.max(1, Math.ceil(r.total / r.pageSize)), total: r.total, unit: 'rekod', prev: 'yprev', next: 'ynext' }) + '</div>');
+      $('#pst').onchange = function (e) { saPayStatus = e.target.value; saPayPage = 1; go('sa-pembayaran'); };
+      if ($('#yprev')) $('#yprev').onclick = function () { saPayPage--; go('sa-pembayaran'); };
+      if ($('#ynext')) $('#ynext').onclick = function () { saPayPage++; go('sa-pembayaran'); };
     });
   };
+  // PD-10-25: teks bantuan di bawah medan sebab; kod rujukan permohonan dipaparkan di sebelahnya supaya mudah disalin.
+  function refHelp(p) {
+    return '<p class="small muted ref-help">Rujuk kod rujukan KARIS, contohnya KRS-7F3K2. Jangan tulis nombor transaksi bank. Nombor yang panjang memerlukan kata laluan dan kod e-mel.' +
+      (p.refCode ? ' <span class="nowrap">Kod permohonan ini: <b class="refcode">' + esc(p.refCode) + '</b> <button type="button" class="btn sm" id="rv-copy">Salin</button></span>' : '') + '</p>';
+  }
   function reviewPayment(p) {
-    openModal('<h2>Bukti pembayaran — ' + esc(p.teacherName) + '</h2><p class="small">' + esc(p.packageName) + ' · ' + rm(p.amount) + ' · ' + fmtDate(p.paymentDate) + ' · Ruj: ' + esc(p.ref) + '</p>' +
-      '<div class="proof" id="proof"><div class="spinner"></div></div>' +
-      (p.status === 'PENDING' ? '<form id="dec" novalidate><div class="form-alert hidden" role="alert"></div>' + field({ name: 'note', label: 'Catatan / sebab penolakan' }) +
-        '<div class="modal-actions"><button type="button" class="btn" id="mclose">Tutup</button><button type="button" class="btn danger" id="rej">Tolak</button><button type="button" class="btn primary" id="appr">Luluskan</button></div></form>'
-        : '<div class="modal-actions"><button class="btn" id="mclose">Tutup</button></div>'), true);
+    var pend = p.status === 'PENDING', row = function (k, v) { return '<dt>' + k + '</dt><dd>' + v + '</dd>'; };
+    openModal('<h2>' + (pend ? 'Semak bukti' : 'Butiran pembayaran') + ' — ' + esc(p.teacherName) + '</h2><p>' + UI.badge('pay', p.status) + '</p><dl class="kv">' + row('E-mel', esc(p.email)) + row('Pakej', esc(p.packageName) + (p.kindLabel ? ' · ' + esc(p.kindLabel) : '')) +
+      row('Amaun sepatutnya', '<b>' + rm(p.amount) + '</b>') + (p.received !== null ? row('Amaun diterima', rm(p.received)) : '') + row('Kod rujukan', esc(p.refCode || '—')) +
+      (p.ref ? row('Rujukan transaksi', esc(p.ref) + (p.dupRef ? ' <span class="badge err">Pernah digunakan</span>' : '')) : '') + (p.paymentDate ? row('Tarikh bayaran', esc(fmtDate(p.paymentDate))) : '') +
+      (p.plan && !p.plan.block ? row('Langganan jika diluluskan', esc(fmtDate(p.plan.start)) + ' hingga ' + esc(fmtDate(p.plan.end))) : p.receiptNo ? row('Langganan', esc(fmtDate(p.start)) + ' hingga ' + esc(fmtDate(p.end))) + row('No. resit', esc(p.receiptNo)) : '') +
+      (p.note ? row('Catatan', esc(p.note)) : '') + '</dl>' +
+      (p.dupRef ? '<div class="alert warn">Rujukan transaksi ini juga digunakan dalam permohonan lain. Semak penyata bank sebelum meluluskan.</div>' : '') +
+      (pend && !p.accountActive ? '<div class="alert warn">Akaun guru ini tidak aktif. Aktifkan akaun sebelum meluluskan.</div>' : '') + (p.plan && p.plan.block ? '<div class="alert err">' + esc(p.plan.block) + '</div>' : '') +
+      '<div class="proof" id="proof">' + (p.hasProof ? '<div class="spinner"></div>' : '<p class="muted">' + (p.proofDeletedAt ? 'Bukti telah dipadam 90 hari selepas keputusan (' + esc(fmtTs(p.proofDeletedAt)) + ').' : 'Bukti belum dihantar.') + '</p>') + '</div>' +
+      (pend ? '<form id="dec" novalidate><div class="form-alert hidden" role="alert"></div>' + field({ name: 'amount', label: 'Amaun yang benar-benar diterima (RM)', hint: 'Semak penyata bank. Amaun sepatutnya ' + rm(p.amount) + '. Jika berbeza, isi sebab di bawah.', extra: ' inputmode="decimal" maxlength="9" autocomplete="off"' }) +
+        field({ name: 'note', label: 'Sebab (wajib jika ditolak atau amaun berbeza)', extra: ' maxlength="300" autocomplete="off"' }) + refHelp(p) +
+        '<div class="modal-actions"><button type="button" class="btn" id="mclose">Tutup</button><button type="button" class="btn danger" id="rej">Tolak</button><button type="button" class="btn primary" id="appr"' + (p.plan && p.plan.block ? ' disabled' : '') + '>Luluskan</button></div></form>'
+        : p.status === 'APPROVED' ? '<form id="dec" novalidate><div class="form-alert hidden" role="alert"></div><details class="mt12" id="vd"><summary>Batalkan kelulusan</summary><p class="small">Gunakan jika bukti palsu atau tersalah guru. Langganan dihentikan serta-merta dan resit ditanda BATAL. Rekod asal kekal.</p>' +
+          field({ name: 'reason', label: 'Sebab pembatalan (dipaparkan kepada guru)', extra: ' maxlength="300" autocomplete="off"' }) + refHelp(p) + '<button type="button" class="btn danger" id="void">Batalkan kelulusan</button></details><div class="modal-actions"><button type="button" class="btn" id="mclose">Tutup</button></div></form>'
+        : '<div class="modal-actions"><button type="button" class="btn" id="mclose">Tutup</button></div>'), true);
     $('#mclose').onclick = closeModal;
-    call('admin.paymentProof', { paymentId: p.id }).then(function (r) {
+    if ($('#rv-copy')) $('#rv-copy').onclick = function () { copyText(p.refCode); };
+    if (p.hasProof) call('admin.paymentProof', { paymentId: p.id }).then(function (r) {
       var box = $('#proof'); if (!box) return;
       if (!r.ok) { box.innerHTML = '<div class="alert err">' + esc(r.message) + '</div>'; return; }
       var bin = atob(r.b64), arr = new Uint8Array(bin.length);
@@ -1578,23 +1805,90 @@
         ? '<p><a href="' + url + '" target="_blank" rel="noopener" download="bukti.pdf">Buka/muat turun PDF bukti</a></p>'
         : '<img alt="Bukti pembayaran" src="' + url + '">';
     });
-    if (p.status !== 'PENDING') return;
-    var decide = function (decision) {
-      var form = $('#dec'); var note = $('#f-note').value;
-      return call('admin.paymentDecide', { paymentId: p.id, decision: decision, note: note, version: p.version }, { write: true }).then(function (res) {
-        if (!res.ok) return showErrors(form, res);
-        closeModal();
-        toast(decision === 'APPROVED' ? 'Diluluskan. Langganan ' + (res.subscription ? fmtDate(res.subscription.start) + ' – ' + fmtDate(res.subscription.end) : '') : 'Ditolak.');
-        go('sa-pembayaran');
-      });
+    var send = function (btn, action, payload, done) {
+      busy(btn, true);
+      return sensCall(action, payload).then(function (res) {
+        busy(btn, false);
+        if (res.cancelled) return;
+        if (!res.ok) return showErrors($('#dec'), res);
+        closeModal(); done(res); go('sa-pembayaran');
+      }, function () { busy(btn, false); });
     };
-    $('#appr').onclick = function () { // 6B-b: pop-up pengesahan (penolakan kekal dengan mesej kepada guru — aliran tidak diubah)
-      UI.confirm({ title: 'Luluskan pembayaran?', ok: 'Ya, luluskan', danger: false, body: 'Luluskan bayaran ' + rm(p.amount) + ' oleh ' + p.teacherName + ' untuk pakej ' + p.packageName + '? Langganan guru diaktifkan serta-merta.' +
-        (Number(p.amount) !== Number(p.expected) ? ' Amaran: amaun dibayar (' + rm(p.amount) + ') berbeza daripada harga semasa (' + rm(p.expected) + '). Langganan merekod amaun yang dibayar guru.' : '') })
-        .then(function (ok) { if (!ok) return; busy($('#appr'), true); decide('APPROVED').then(function () { busy($('#appr'), false); }); });
+    if (pend) {
+      var body = function (d) { return { paymentId: p.id, decision: d, amount: $('#f-amount').value.trim().replace(/^RM\s*/i, ''), note: $('#f-note').value.trim(), version: p.version }; };
+      $('#appr').onclick = function () { // 6B-b: pop-up pengesahan
+        var b = this, d = body('APPROVED'), err = {}, ok = /^\d{1,5}(\.\d{1,2})?$/.test(d.amount) && Number(d.amount) > 0, beza = ok && Math.round(d.amount * 100) !== Math.round(p.amount * 100);
+        if (!ok) err.amount = 'Masukkan amaun yang benar-benar diterima (RM, maksimum dua tempat perpuluhan).'; else if (beza && !d.note) err.note = 'Amaun diterima berbeza daripada amaun permohonan. Nyatakan sebabnya.';
+        showErrors($('#dec'), { ok: false, errors: err, message: '' }); if (Object.keys(err).length) return; showErrors($('#dec'), null);
+        UI.confirm({ title: 'Luluskan pembayaran?', ok: 'Ya, luluskan', danger: false, body: 'Luluskan bayaran ' + rm(d.amount) + ' oleh ' + p.teacherName + ' untuk pakej ' + p.packageName + '? Langganan guru diaktifkan serta-merta dan resit dikeluarkan.' +
+          (beza ? ' Amaran: amaun diterima (' + rm(d.amount) + ') berbeza daripada amaun sepatutnya (' + rm(p.amount) + ').' : '') })
+          .then(function (y) { if (y) send(b, 'admin.paymentDecide', d, function (res) { toast('Diluluskan. Resit ' + res.receiptNo + '. Langganan ' + fmtDate(res.subscription.start) + ' – ' + fmtDate(res.subscription.end) + '.'); }); });
+      };
+      $('#rej').onclick = function () {
+        var b = this, d = body('REJECTED');
+        if (!d.note) return showErrors($('#dec'), { ok: false, errors: { note: 'Sebab penolakan wajib.' } });
+        showErrors($('#dec'), null);
+        UI.confirm({ title: 'Tolak pembayaran?', ok: 'Ya, tolak', body: 'Tolak bukti ' + p.teacherName + ' (' + p.refCode + ')? Guru akan melihat sebab ini: "' + d.note + '"' }).then(function (y) { if (y) send(b, 'admin.paymentDecide', d, function () { toast('Ditolak. Guru dimaklumkan dalam loceng.'); }); });
+      };
+    } else if ($('#void')) $('#void').onclick = function () {
+      var b = this, why = $('#f-reason').value.trim();
+      if (!why) return showErrors($('#dec'), { ok: false, errors: { reason: 'Sebab pembatalan wajib.' } });
+      showErrors($('#dec'), null);
+      UI.confirm({ title: 'Batalkan kelulusan?', ok: 'Ya, batalkan kelulusan', cancel: 'Tidak', body: 'Batalkan kelulusan ' + p.receiptNo + ' bagi ' + p.teacherName + '? Langganan daripada bayaran ini dihentikan serta-merta dan resit ditanda BATAL.' })
+        .then(function (y) { if (y) send(b, 'admin.paymentVoid', { paymentId: p.id, version: p.version, reason: why }, function (res) { toast('Kelulusan dibatalkan.' + (res.restored ? ' Langganan terdahulu dipulihkan.' : '')); }); });
     };
-    $('#rej').onclick = function () { busy($('#rej'), true); decide('REJECTED').then(function () { busy($('#rej'), false); }); };
   }
+
+  // ------------------------------------------------------------ Super Admin: Mesej kepada Guru (10B; Pelan 6.4)
+  var MSG = { to: null };
+  PAGES['sa-mesej'] = function () {
+    call('admin.messages').then(function (r) {
+      if (!r.ok) return errorBox(r);
+      var one = MSG.to, max = r.active >= r.max;
+      content('<div class="section"><h2>Hantar mesej</h2><div class="alert warn">Jangan masukkan nama atau maklumat murid.</div><form id="msgf" novalidate><div class="form-alert hidden" role="alert"></div>' +
+        '<fieldset class="msg-to"><legend>Penerima</legend><label class="chk"><input type="radio" name="who" value="ALL"' + (one ? '' : ' checked') + (max ? ' disabled' : '') + '> <span>Semua guru (' + r.teachers + ' akaun aktif)</span></label><label class="chk"><input type="radio" name="who" value="ONE"' + (one || max ? ' checked' : '') + '> <span>Seorang guru</span></label>' +
+        '<div id="msg-one"' + (one || max ? '' : ' class="hidden"') + '><p id="msg-pick"></p><div class="toolbar"><input type="search" id="msg-q" aria-label="Cari guru" placeholder="Cari nama, nama pengguna atau e-mel" autocomplete="off"><button type="button" class="btn sm" id="msg-find">Cari</button></div><div id="msg-res" class="sp-res"></div></div><div class="error" id="f-to-err"></div></fieldset>' +
+        field({ name: 'title', label: 'Tajuk (maksimum 80 aksara)', extra: ' maxlength="80" autocomplete="off"' }) +
+        '<div class="field"><label for="f-text">Mesej (maksimum 300 aksara)</label><textarea id="f-text" name="text" rows="4" maxlength="300"></textarea><div class="hint" id="msg-n">0/300 · Pautan dipaparkan sebagai teks biasa.</div><div class="error" id="f-text-err"></div></div>' +
+        field({ name: 'route', label: 'Skrin yang dibuka apabila diklik', type: 'select', options: r.routes.map(function (x) { return { value: x.route, label: x.label }; }) }) +
+        '<p class="small muted">Mesej kepada semua guru, dan mana-mana mesej yang mengandungi nombor panjang, memerlukan kata laluan dan kod e-mel.' + (max ? ' Sudah ada ' + r.max + ' mesej aktif kepada semua guru; tarik balik satu mesej dahulu.' : '') + '</p><button class="btn primary" type="submit">Hantar</button></form></div>' +
+        '<div class="section"><h2>Mesej aktif</h2><p class="small muted">Mesej luput selepas 30 hari.</p>' + UI.table({ caption: 'Mesej aktif', empty: 'Tiada mesej aktif.', rows: r.rows, label: function (m) { return m.title; }, mob: function (m) { return { t: esc(m.title), s: [esc(m.name), esc(fmtTs(m.at)), 'Dibaca ' + m.read + '/' + m.total] }; }, cols: [
+          { label: 'Mesej', w: 45, html: function (m) { return UI.cell(esc(m.title), esc(m.text), { clamp: true, title: m.title }); } },
+          { label: 'Penerima', w: 20, html: function (m) { return UI.cell(esc(m.name), esc(fmtTs(m.at))); } },
+          { label: 'Skrin', w: 15, prio: 2, html: function (m) { return esc(m.routeLabel); } },
+          { label: 'Dibaca', w: 10, num: true, html: function (m) { return m.read + '/' + m.total; } }],
+          actions: function (m) { return [{ label: 'Tarik balik', risky: true, confirm: { title: 'Tarik balik mesej?', body: 'Tarik balik "' + m.title + '" daripada ' + m.name + '? Mesej hilang daripada loceng penerima.', ok: 'Ya, tarik balik' }, run: function () {
+            call('admin.msgRecall', { id: m.id, to: m.to }, { write: true }).then(function (x) { toast(x.ok ? 'Mesej ditarik balik.' : x.message || 'Ralat.'); go('sa-mesej'); });
+          } }]; } }) + '</div>');
+      var pick = function () { $('#msg-pick').innerHTML = MSG.to ? 'Dipilih: <b>' + esc(MSG.to.name) + '</b>' : '<span class="muted">Belum dipilih.</span>'; }; pick();
+      $all('input[name=who]').forEach(function (x) { x.onchange = function () { $('#msg-one').classList.toggle('hidden', x.value !== 'ONE'); }; });
+      $('#f-text').oninput = function () { $('#msg-n').textContent = this.value.length + '/300 · Pautan dipaparkan sebagai teks biasa.'; };
+      var find = function () {
+        var box = $('#msg-res'); box.innerHTML = '<p class="small muted">Mencari…</p>';
+        call('admin.teachers', { q: $('#msg-q').value.trim(), page: 1 }).then(function (x) {
+          if (!document.contains(box)) return;
+          var L = x.ok ? x.rows.filter(function (t) { return t.status === 'ACTIVE'; }).slice(0, 8) : [];
+          box.innerHTML = L.length ? L.map(function (t, i) { return '<button type="button" class="btn sm msg-t" data-i="' + i + '">' + esc(t.fullName) + ' · ' + esc(t.username) + '</button>'; }).join('') : '<p class="small muted">' + (x.ok ? 'Tiada guru aktif dijumpai.' : esc(x.message || 'Ralat.')) + '</p>';
+          $all('.msg-t', box).forEach(function (b) { b.onclick = function () { var t = L[+b.dataset.i]; MSG.to = { id: t.id, name: t.fullName }; box.innerHTML = ''; pick(); }; });
+        });
+      };
+      $('#msg-find').onclick = find; $('#msg-q').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); find(); } };
+      onSubmit($('#msgf'), function (d, form) {
+        var all = $('input[name=who]:checked').value === 'ALL', p = { to: all ? 'ALL' : MSG.to ? MSG.to.id : '', title: d.title.trim(), text: d.text.trim(), route: d.route }, err = {};
+        if (!p.to) err.to = 'Pilih penerima.'; if (!p.title) err.title = 'Isi tajuk.'; if (!p.text) err.text = 'Isi mesej.';
+        if (Object.keys(err).length) return Promise.resolve(showErrors(form, { ok: false, errors: err }));
+        showErrors(form, null);
+        return UI.confirm({ title: 'Hantar mesej?', ok: 'Ya, hantar', danger: false, body: 'Hantar "' + p.title + '" kepada ' + (all ? 'SEMUA guru (' + r.teachers + ' akaun aktif)' : MSG.to.name) + '?' }).then(function (y) {
+          if (!y) return;
+          return sensCall('admin.msgSend', p).then(function (x) {
+            if (x.cancelled) return toast('Mesej tidak dihantar.');
+            if (!x.ok) return showErrors(form, x);
+            MSG.to = null; toast('Mesej dihantar kepada ' + x.name + '.'); go('sa-mesej');
+          });
+        });
+      });
+    });
+  };
 
   var saAudit = { year: 0, action: '', actor: '', page: 1 };
   PAGES['sa-audit'] = function () {
@@ -1636,6 +1930,7 @@
             '<div class="grid2"><div class="field"><label for="f-price-' + esc(x.id) + '">Harga baharu (RM)</label><input id="f-price-' + esc(x.id) + '" name="price" type="text" inputmode="decimal" maxlength="8" autocomplete="off" value="' + esc(Number(x.price).toFixed(2)) + '"></div></div></div>' +
             '<div><button class="btn primary" type="submit">Simpan</button></div></form>';
         }).join('') + '</div>' +
+        launchHtml(r) +
         '<div class="section"><h2>Had global</h2><p class="small muted">URL API adalah awam. Had ini melindungi kuota e-mel dan mengekang pendaftaran berlebihan. ' +
         'Kod log masuk Super Admin tidak tertakluk kepada had e-mel. Setiap perubahan direkod dalam Audit Log.</p>' +
         r.settings.map(function (x) {
@@ -1644,7 +1939,7 @@
             '<div class="grid2">' + field({ name: 'value', label: 'Nilai sejam (' + x.min + '–' + x.max + ')', type: 'number', value: x.value, extra: ' min="' + x.min + '" max="' + x.max + '" step="1" data-label="' + esc(x.label) + '" data-old="' + esc(x.value) + '"' }) + '</div></div>' +
             '<div><button class="btn primary" type="submit">Simpan</button></div></form>';
         }).join('') + '</div>');
-      bindGo();
+      bindGo(); launchBind(r);
       $all('form[data-pkg]').forEach(function (form) {
         var x = r.packages.filter(function (p) { return p.id === form.dataset.pkg; })[0];
         onSubmit(form, function () {
@@ -1695,6 +1990,51 @@
     });
   };
 
+  // ---------- 10A: pelancaran berbayar. Setiap perubahan: Ya/Batal dan AUDIT; arahan bank dan e-mel sokongan memerlukan kata laluan + kod e-mel.
+  function launchHtml(r) {
+    if (!r.launch) return ''; // pelayan versi lama semasa pelepasan
+    var L = r.launch, sw = function (id, on, title, desc) {
+      return '<form id="' + id + '" class="setting-row" novalidate><div><div class="form-alert hidden" role="alert"></div><b>' + title + '</b> <span class="badge ' + (on ? 'ok' : 'warn') + '">' + (on ? 'Dibuka' : 'Ditutup') + '</span><div class="small muted">' + desc + '</div></div><div><button class="btn' + (on ? '' : ' primary') + '" type="submit">' + (on ? 'Tutup' : 'Buka') + '</button></div></form>';
+    };
+    var tx = function (id, lab, val, type, hint, ex) { return '<form id="' + id + '" class="setting-row" novalidate><div><div class="form-alert hidden" role="alert"></div><div class="field"><label for="v-' + id + '">' + lab + '</label><input id="v-' + id + '" type="' + type + '" value="' + esc(val) + '" autocomplete="off"' + (ex || '') + '><div class="hint">' + hint + '</div></div></div><div><button class="btn" type="submit">Simpan</button></div></form>'; };
+    return '<div class="section" id="launch"><h2>Pelancaran berbayar</h2>' + (L.bankChangedAt ? '<div class="alert warn">Butiran bank ditukar pada ' + esc(fmtTs(L.bankChangedAt)) + '.</div>' : '') +
+      sw('lf-pay', L.payment, 'Pembayaran', 'Apabila dibuka, guru boleh memohon pakej dan menghantar bukti. Arahan pembayaran dan e-mel sokongan mesti lengkap dahulu.') +
+      sw('lf-trial', L.trial, 'Percubaan percuma', 'Pakej Basic bagi akaun baharu sahaja. Hanya boleh dibuka semasa pembayaran dibuka; menutup pembayaran turut menutup percubaan.') +
+      tx('lf-days', 'Tempoh percubaan (hari)', L.trialDays, 'number', '1 hingga 30. Hanya terpakai kepada pendaftaran selepas perubahan.', ' min="1" max="30" step="1"') +
+      '<h3 class="h-sub">Pakej yang dijual</h3>' + (r.packages || []).filter(function (p) { return p.sellable; }).map(function (p) { return sw('lf-sale-' + p.id, p.onSale, esc(p.name), 'Apabila ditutup, harga dipaparkan sebagai "—" dan guru tidak boleh memohon pakej ini.'); }).join('') +
+      '<h3 class="h-sub">Sokongan</h3>' + tx('lf-mail', 'E-mel sokongan', L.supportEmail, 'email', 'Dipaparkan kepada guru. Memerlukan kata laluan dan kod e-mel.', ' maxlength="120"') + tx('lf-time', 'Masa jawapan', L.supportTime, 'text', 'Contoh: 1 hingga 2 hari bekerja.', ' maxlength="80"') +
+      '<h3 class="h-sub">Arahan pembayaran</h3><form id="lf-ins" novalidate><div class="form-alert hidden" role="alert"></div><div class="field"><label for="v-lf-ins">Butiran bank dan arahan</label><textarea id="v-lf-ins" rows="9" maxlength="3000">' + esc(L.instructions) + '</textarea>' +
+      '<div class="hint">Butiran bank diisi di sini sahaja; ia tidak disimpan dalam repositori. Hanya guru yang mempunyai permohonan aktif boleh melihatnya. Memerlukan kata laluan dan kod e-mel.</div></div><button class="btn" type="submit">Simpan arahan</button></form></div>';
+  }
+  function launchBind(r) {
+    if (!r.launch) return;
+    var L = r.launch;
+    var save = function (id, key, value, c, msg) {
+      var form = $(id);
+      return UI.confirm(c).then(function (y) {
+        if (!y) return;
+        return sensCall('admin.flagSet', { key: key, value: value }).then(function (x) {
+          if (x.cancelled) return toast('Tiada perubahan dibuat.');
+          if (!x.ok) return showErrors(form, { ok: false, message: (x.errors && x.errors[Object.keys(x.errors)[0]]) || x.message });
+          toast(x.trialOff ? msg + ' Percubaan percuma turut ditutup.' : msg); go('sa-tetapan');
+        });
+      });
+    };
+    var on = function (id, fn) { var f = $(id); if (f) onSubmit(f, function () { return fn(($('input,textarea', f) || {}).value); }); };
+    on('#lf-pay', function () { return save('#lf-pay', 'PAYMENT_ENABLED', !L.payment, L.payment ? { title: 'Tutup pembayaran?', body: 'Tutup pembayaran? Guru tidak lagi boleh memohon pakej atau menghantar bukti.' + (L.trial ? ' Percubaan percuma turut ditutup.' : ''), ok: 'Ya, tutup' } : { title: 'Buka pembayaran?', body: 'Buka pembayaran? Semua guru boleh memohon pakej yang dijual serta-merta.', ok: 'Ya, buka' }, 'Tetapan pembayaran disimpan.'); });
+    on('#lf-trial', function () { return save('#lf-trial', 'TRIAL_ENABLED', !L.trial, L.trial ? { title: 'Tutup percubaan percuma?', body: 'Tutup percubaan percuma? Pendaftaran baharu tidak lagi menerima percubaan. Percubaan yang sedang berjalan tidak berubah.', ok: 'Ya, tutup' } : { title: 'Buka percubaan percuma?', body: 'Buka percubaan percuma ' + L.trialDays + ' hari bagi setiap pendaftaran baharu?', ok: 'Ya, buka' }, 'Tetapan percubaan disimpan.'); });
+    on('#lf-days', function (v) { return save('#lf-days', 'TRIAL_DAYS', v, { title: 'Tukar tempoh percubaan?', body: 'Tukar tempoh percubaan daripada ' + L.trialDays + ' kepada ' + v + ' hari? Hanya terpakai kepada pendaftaran selepas ini.', ok: 'Ya, tukar', danger: false }, 'Tempoh percubaan disimpan.'); });
+    r.packages.forEach(function (p) {
+      on('#lf-sale-' + p.id, function () {
+        var next = r.packages.filter(function (x) { return x.id === p.id ? !x.onSale : x.onSale; }).map(function (x) { return x.id; });
+        return save('#lf-sale-' + p.id, 'PACKAGES_ON_SALE', next, p.onSale ? { title: 'Berhenti menjual ' + p.name + '?', body: 'Berhenti menjual pakej ' + p.name + '? Langganan sedia ada tidak berubah.', ok: 'Ya, berhenti' } : { title: 'Jual pakej ' + p.name + '?', body: 'Jual pakej ' + p.name + ' pada harga ' + rm(p.price) + ' setahun? Harga dipaparkan kepada semua guru serta-merta.' + (p.id === 'BASIC' ? '' : ' Pakej ini membolehkan guru merekod nama murid.'), ok: 'Ya, jual' }, 'Pakej yang dijual dikemas kini.');
+      });
+    });
+    on('#lf-mail', function (v) { return save('#lf-mail', 'SUPPORT_EMAIL', v.trim(), { title: 'Tukar e-mel sokongan?', body: 'Tukar e-mel sokongan kepada "' + (v.trim() || '(kosong)') + '"? E-mel ini dipaparkan kepada semua guru.', ok: 'Ya, tukar' }, 'E-mel sokongan disimpan.'); });
+    on('#lf-time', function (v) { return save('#lf-time', 'SUPPORT_RESPONSE_TIME', v.trim(), { title: 'Tukar masa jawapan?', body: 'Tukar masa jawapan kepada "' + (v.trim() || '(kosong)') + '"?', ok: 'Ya, tukar', danger: false }, 'Masa jawapan disimpan.'); });
+    on('#lf-ins', function (v) { return save('#lf-ins', 'PAYMENT_INSTRUCTIONS', v, { title: 'Simpan arahan pembayaran?', body: 'Simpan arahan pembayaran baharu? Semak nombor akaun dengan teliti: guru akan membayar ke akaun ini.', ok: 'Ya, simpan' }, 'Arahan pembayaran disimpan.'); });
+  }
+
   // ------------------------------------------------------------ Notis privasi (Iterasi 5; pautan Profil)
   PAGES.privasi = function () {
     $('#pagetitle').textContent = 'Notis Privasi KARIS';
@@ -1719,13 +2059,6 @@
         '<dt>Data luput masih wujud</dt><dd>' + (r.expiredExists ? '<span class="badge err">Ya (tahun ' + r.expiredYear + ' dan sebelumnya)</span>' : '<span class="badge ok">Tiada</span>') + '</dd>' +
         '<dt>Mod penyelenggaraan</dt><dd>' + esc({ OFF: 'Tidak aktif', ON: 'Aktif' }[r.maintenance] || r.maintenance) + (r.jobRunning ? ' · <span class="badge warn">Kerja pemadaman sedang berjalan</span>' : '') + '</dd>' +
         '</dl></div>' +
-        '<div class="section"><h2>Mod perintis dan pembayaran</h2>' +
-        '<form id="payf" class="setting-row" novalidate><div><div class="form-alert hidden" role="alert"></div><p>Pembayaran: <span class="badge ' + (r.paymentEnabled ? 'ok' : 'warn') + '">' + (r.paymentEnabled ? 'Dibuka' : 'Ditutup — Fasa perintis') + '</span> · Pakej boleh diberi: <b>' + esc(r.grantable.join(', ')) + '</b></p>' +
-        '<p class="small muted">Apabila ditutup, arahan pembayaran dan borang bukti pembayaran tidak dipaparkan kepada guru. Harga pakej kekal dipaparkan dalam pop-up "Lihat pakej dan harga".</p>' +
-        '</div><div><button class="btn primary" type="submit">' + (r.paymentEnabled ? 'Tutup pembayaran' : 'Buka pembayaran') + '</button></div></form>' +
-        '<form id="insf" novalidate><div class="form-alert hidden" role="alert"></div><div class="field"><label for="f-ins">Arahan pembayaran (dihantar kepada pengguna log masuk sahaja apabila pembayaran dibuka)</label>' +
-        '<textarea id="f-ins" name="value" rows="9" maxlength="3000">' + esc(r.paymentInstructions) + '</textarea><div class="hint">Butiran bank diisi di sini sahaja; ia tidak disimpan dalam repositori.</div><div class="error" id="f-ins-err"></div></div>' +
-        '<button class="btn" type="submit">Simpan arahan</button></form></div>' +
         '<div class="section"><h2>Notis Privasi KARIS</h2>' + (r.privacy.label ? '<p class="small muted">' + esc(r.privacy.label) + '</p>' : '') +
         '<form id="pdf-f" class="setting-row" novalidate><div><div class="form-alert hidden" role="alert"></div><div class="grid2">' +
         field({ name: 'value', label: 'Tarikh kuat kuasa', type: 'date', value: r.privacy.effectiveDate }).replace(/f-value/g, 'f-pd-value') + '</div></div>' +
@@ -1760,15 +2093,6 @@
         });
       };
       var ask = function (o, fn) { return UI.confirm(o).then(function (ok) { return ok ? fn() : undefined; }); };
-      onSubmit($('#payf'), function (d, form) {
-        return ask(r.paymentEnabled ? { title: 'Tutup pembayaran?', body: 'Tutup pembayaran? Harga pakej, arahan pembayaran dan borang bukti pembayaran tidak lagi dipaparkan kepada guru.', ok: 'Ya, tutup' }
-          : { title: 'Buka pembayaran?', body: 'Buka pembayaran? Semua guru akan melihat harga pakej, arahan pembayaran dan borang bukti pembayaran serta-merta.', ok: 'Ya, buka' },
-          function () { return flag(form, { key: 'PAYMENT_ENABLED', value: !r.paymentEnabled }, 'Tetapan pembayaran disimpan.'); });
-      });
-      onSubmit($('#insf'), function (d, form) {
-        return ask({ title: 'Simpan arahan pembayaran?', body: 'Simpan arahan pembayaran baharu? Arahan ini dipaparkan kepada guru apabila pembayaran dibuka.', ok: 'Ya, simpan', danger: false },
-          function () { return flag(form, { key: 'PAYMENT_INSTRUCTIONS', value: $('#f-ins').value }, 'Arahan pembayaran disimpan.'); });
-      });
       onSubmit($('#pdf-f'), function (d, form) {
         var v = $('#f-pd-value').value;
         return ask({ title: 'Tukar tarikh kuat kuasa?', body: 'Tukar tarikh kuat kuasa notis privasi kepada ' + (v ? fmtDate(v) : '(kosong)') + '? Tarikh ini untuk rujukan pentadbir sahaja dan tidak dipaparkan kepada guru.', ok: 'Ya, tukar' },
@@ -1799,6 +2123,29 @@
         });
       };
     });
+  };
+
+  // ------------------------------------------------------------ 10B: Bantuan (js/bantuan.js, dijana daripada teks yang diluluskan). Nilai [..] diisi daripada help.info.
+  // CFG.HELP = false → menu kekal "Akan datang" (PD-10-23: terbit selepas Lampiran B disahkan penasihat).
+  var helpReady = null;
+  function helpLoad() {
+    if (!helpReady) helpReady = new Promise(function (ok, no) { var s = document.createElement('script'); s.src = 'js/bantuan.js'; s.onload = ok; s.onerror = function () { s.remove(); no(new Error('muat bantuan')); }; document.head.appendChild(s); }).catch(function (e) { helpReady = null; throw e; });
+    return helpReady;
+  }
+  PAGES.bantuan = function () {
+    $('#pagetitle').textContent = 'Bantuan';
+    var seq = S.pageSeq;
+    Promise.all([helpLoad(), call('help.info')]).then(function (a) {
+      if (seq !== S.pageSeq) return; var r = a[1]; if (!r.ok) return errorBox(r);
+      content('<div class="section"><h2>Bantuan</h2><p>Pilih topik di bawah. Jika anda tidak menemui jawapan, lihat <b>Hubungi kami</b>.</p><input type="search" id="hq" aria-label="Cari dalam Bantuan" placeholder="Cari dalam Bantuan" autocomplete="off"></div>' +
+        '<div id="help">' + KarisBantuan.html(r, esc) + '</div><p class="section muted hidden" id="h-none">Tiada topik sepadan. Cuba perkataan lain atau lihat Hubungi kami.</p>');
+      $all('[data-help-go]').forEach(function (b) { b.onclick = function () { go(b.dataset.helpGo); }; });
+      $('#hq').oninput = function () {
+        var q = this.value.trim().toLowerCase(), n = 0;
+        $all('#help details').forEach(function (d) { var hit = !q || d.textContent.toLowerCase().indexOf(q) >= 0; d.classList.toggle('hidden', !hit); d.open = !!q && hit; if (hit) n++; });
+        $('#h-none').classList.toggle('hidden', n > 0);
+      };
+    }).catch(function (e) { if (seq === S.pageSeq && !(e && e.code)) errorBox({ message: 'Bantuan tidak dapat dimuatkan. Semak sambungan internet anda.' }); });
   };
 
   PAGES['sa-soon'] = function (m) {
@@ -1961,7 +2308,7 @@
       RT.E = {}; r.catalog.elements.forEach(function (e) { RT.E[e.code] = e.name; });
       RT.V = {}; r.catalog.values.forEach(function (v) { RT.V[v.id] = v.name; });
       // 6B-a (E5): tiada rancangan bagi gred → sahkan Kumpulan A/B (sekali), kemudian rancangan lalai dicipta sekali oleh pelayan.
-      if (!r.plan && !r.readOnly && r.takwim && !o.noAuto) return rtAutoDefault(r);
+      if (!r.plan && !r.readOnly && !r.expired && r.takwim && !o.noAuto) return rtAutoDefault(r);
       rtRender();
     });
   }
@@ -2008,9 +2355,9 @@
     var head = tk.confirmed ? 'Takwim ' + RT.d.year + ' disahkan (versi ' + tk.versionNo + ') · <b>Kumpulan ' + esc(tk.group) + '</b>' + (tk.groupConfirmed ? '.' : ' (belum disahkan).')
       : '<b>Takwim ' + RT.d.year + ' belum disahkan.</b> Susunan asas: Januari M1 hingga November M2; November M3–M4 minggu simpanan; Disember kosong. Tarikh minggu dipaparkan selepas takwim disahkan.';
     var res = tk.reserve && tk.reserve.length ? ' Minggu simpanan (tidak dicetak): ' + tk.reserve.map(function (x) { return esc(RT.d.months[x.month - 1]) + ' M' + x.week + ' (' + esc(ddmm(x.from)) + '–' + esc(ddmm(x.to)) + ')'; }).join(', ') + '.' : '';
-    var can = !RT.d.readOnly && p && RT.d.isLatest && rtEditable(); // 6B-b: hanya dalam mod ubah suai
+    var can = !RT.d.readOnly && !RT.d.expired && p && RT.d.isLatest && rtEditable(); // 6B-b: hanya dalam mod ubah suai
     return '<div class="section noprint rt-takwim' + (tk.confirmed ? '' : ' warnbox') + '"><p class="small">' + head + res + '</p><div class="toolbar">' +
-      (!RT.d.readOnly ? '<button class="btn sm" type="button" id="rt-grp">' + (tk.groupConfirmed ? 'Tukar kumpulan' : 'Sahkan kumpulan') + '</button>' : '') +
+      (!RT.d.readOnly && !RT.d.expired ? '<button class="btn sm" type="button" id="rt-grp">' + (tk.groupConfirmed ? 'Tukar kumpulan' : 'Sahkan kumpulan') + '</button>' : '') +
       (can && tk.reflow ? '<button class="btn sm" type="button" id="rt-reflow">Susun semula ikut takwim</button>' : '') +
       (can ? '<button class="btn sm" type="button" id="rt-reset">Set semula ke susunan modul</button>' : '') + '</div></div>';
   }
@@ -2039,11 +2386,13 @@
   var PST = UI.STATUS.plan;
   var PSRC = { OWN: 'Sendiri', COPY_PREVIOUS_YEAR: 'Salinan', IMPORT_FILE: 'Import', DEFAULT_MODULE: 'Lalai (susunan modul)' };
   // 6B-b (tambahan pemilik A): mod paparan (lalai) / mod ubah suai. Panel kiri, Letak, × dan medan suntingan hanya dalam mod ubah suai.
-  function rtCanEdit() { return !!(RT.d && RT.d.editable); }
+  function rtCanEdit() { return !!(RT.d && RT.d.editable && !RT.d.expired); }
+  /** 10A: pakej tamat — lihat, cetak dan padam sahaja. Pelayan menolak tambah/sunting; lencana ini menerangkan sebabnya. */
+  var ENDED = '<span class="badge warn">Pakej tamat — baca sahaja</span>';
   function rtEditable() { return rtCanEdit() && !!RT.mod; }
   function rtRender() {
     var d = RT.d, p = d.plan, ed = rtEditable();
-    var ro = d.readOnly ? '<span class="badge">Tahun lepas — baca sahaja (boleh dicetak)</span>' : '';
+    var no = d.readOnly || d.expired, ro = d.readOnly ? '<span class="badge">Tahun lepas — baca sahaja (boleh dicetak)</span>' : d.expired ? ENDED : '';
     var st = p ? (PST[p.status] || [p.status, '']) : null;
     content('<div class="section rt-head noprint"><div class="toolbar">' +
       '<select id="rt-grade" aria-label="Tahun/tingkatan">' + d.grades.map(function (g) {
@@ -2058,10 +2407,10 @@
       '<div class="toolbar rt-actions">' +
       (rtCanEdit() && !ed ? '<button class="btn primary sm" id="rt-mod">Ubah suai rancangan</button><button class="btn sm" id="rt-final">Muktamadkan</button>' : '') +
       (ed ? '<button class="btn primary sm" id="rt-save">Simpan</button><button class="btn sm" id="rt-done">Selesai</button><button class="btn sm" id="rt-final">Muktamadkan</button>' : '') +
-      (!d.readOnly && p && p.status === 'FINAL' && d.isLatest ? '<button class="btn sm" id="rt-newver">Buka semula untuk suntingan</button>' : '') +
-      (!d.readOnly && !p ? '<button class="btn primary sm" id="rt-create">Mula rancangan ' + esc(d.gradeLabel) + ' ' + d.year + '</button>' : '') +
-      (!d.readOnly && d.previous && (!p || ed) ? '<button class="btn sm" id="rt-copy">Salin rancangan ' + d.previous.year + '</button>' : '') +
-      (!d.readOnly && (!p || ed || (p.status === 'FINAL' && d.isLatest)) ? '<button class="btn sm" id="rt-import">Import CSV</button>' : '') +
+      (!no && p && p.status === 'FINAL' && d.isLatest ? '<button class="btn sm" id="rt-newver">Buka semula untuk suntingan</button>' : '') +
+      (!no && !p ? '<button class="btn primary sm" id="rt-create">Mula rancangan ' + esc(d.gradeLabel) + ' ' + d.year + '</button>' : '') +
+      (!no && d.previous && (!p || ed) ? '<button class="btn sm" id="rt-copy">Salin rancangan ' + d.previous.year + '</button>' : '') +
+      (!no && (!p || ed || (p.status === 'FINAL' && d.isLatest)) ? '<button class="btn sm" id="rt-import">Import CSV</button>' : '') +
       (p && d.canExport ? '<button class="btn sm" id="rt-csv">Eksport CSV</button><button class="btn sm" id="rt-print">Cetak</button>' + (isPhone() ? '' : '<button class="btn sm" id="rt-pdf">Muat turun PDF</button>') : '') +
       '<label class="toggle"><input type="checkbox" id="rt-codes"' + (RT.codes ? ' checked' : '') + '> Papar kod amalan</label>' +
       '</div></div>' +
@@ -2674,7 +3023,7 @@
   function smIn(id, st) { return SM.d.students.filter(function (x) { return x.c === id && (!st || x.s === st); }); }
   function smClsOpts(all) { return SM.d.classes.filter(function (k) { return all || k.status === 'ACTIVE'; }).map(function (k) { return { value: k.id, label: k.label + (k.status === 'ARCHIVED' ? ' (diarkib)' : '') }; }); }
   function smSort(a) { return a.slice().sort(function (x, y) { return x.n.localeCompare(y.n, 'ms', { numeric: true }); }); }
-  var STU_HINT = 'Dalam tempoh perintis, gunakan nama panggilan atau kod. Jangan masukkan nombor MyKid, alamat, telefon atau maklumat kesihatan.';
+  var STU_HINT = 'Gunakan nama panggilan atau kod. Jangan masukkan nombor MyKid, alamat, telefon atau maklumat kesihatan.';
 
   PAGES['senarai-murid'] = function (m) { SM.m = m || SM.m; if (m && m.state === 'LOCKED') return PAGES.modul(m); smLoad(); };
   function smAck() {
@@ -2928,9 +3277,9 @@
     });
   }
   function klRender() {
-    var d = KL.d, ro = d.readOnly;
+    var d = KL.d, ro = d.readOnly || d.expired;
     var head = '<div class="section noprint"><div class="toolbar"><span class="small muted">Kelas ' + d.year + '</span>' +
-      (ro ? '<span class="badge">Tahun lepas — baca sahaja</span>' : '') + '<span class="flex1"></span>' +
+      (d.readOnly ? '<span class="badge">Tahun lepas — baca sahaja</span>' : d.expired ? ENDED : '') + '<span class="flex1"></span>' +
       (ro ? '' : '<button class="btn primary sm" id="kl-new">+ Kelas baharu</button>') + '</div></div>';
     if (!d.classes.length) {
       content(head + '<div class="section empty">' + icon('menu-pengurusan-kelas') + '<h2>Belum ada kelas bagi ' + d.year + '</h2><p class="muted">Cipta kelas pertama untuk mula mengisi Borang Pelaksanaan Aktiviti.</p></div>');
@@ -2948,11 +3297,11 @@
           return [
             !ro && !arch && d.canForm ? { label: 'Isi borang', run: function () { newForm(k.id); } } : null,
             { label: 'Jadual sesi', run: function () { KL.id = k.id; go('kelas-jadual'); } },
-            !k.plan ? { label: 'Cipta Rancangan Tahunan', run: function () { go('rancangan-tahunan'); } } : null,
+            !k.plan && !d.expired ? { label: 'Cipta Rancangan Tahunan', run: function () { go('rancangan-tahunan'); } } : null,
             !ro ? { label: 'Sunting kelas', run: function () { klModal(k); } } : null,
             ro ? null : arch ? { label: 'Pulihkan kelas', run: function () { klArch(k, 'restore'); } }
               : { label: 'Arkibkan kelas', risky: true, confirm: { title: 'Arkibkan kelas', body: 'Arkibkan kelas ' + k.label + '? Borang sedia ada kekal.', ok: 'Arkib' }, run: function () { klArch(k, 'archive'); } },
-            ro || k.hasForms ? null : { label: 'Padam kelas', risky: true, confirm: { title: 'Padam kelas', body: 'Padam kelas ' + k.label + '? Kelas ini tiada borang.', ok: 'Padam' }, run: function () { klArch(k, 'delete'); } }
+            d.readOnly || k.hasForms ? null : { label: 'Padam kelas', risky: true, confirm: { title: 'Padam kelas', body: 'Padam kelas ' + k.label + '? Kelas ini tiada borang.', ok: 'Padam' }, run: function () { klArch(k, 'delete'); } }
           ];
         } }) + '</div>');
     }
@@ -3006,7 +3355,7 @@
     if (KL.d && klFind(KL.id)) show(); else klLoad(show);
   };
   function jdRender(k) {
-    var d = KL.d, ro = d.readOnly || k.status !== 'ACTIVE';
+    var d = KL.d, ro = d.readOnly || d.expired || k.status !== 'ACTIVE';
     var def = (d.grades.filter(function (g) { return g.grade === k.grade; })[0] || {}).defaults || { days: d.schoolDays, example: ['07:30', '07:45'], note: '' };
     var byDay = {}; k.sessions.forEach(function (s) { byDay[s.day] = s; });
     var ticked = function (day) { return k.sessions.length ? !!byDay[day] : def.days.indexOf(day) >= 0; };
@@ -3108,8 +3457,8 @@
       content('<div class="section noprint">' + UI.filterBar('<select id="bl-class" aria-label="Kelas">' + opt('', 'Semua kelas', BL.classId) + r.classes.map(function (k) { return opt(k.id, k.label + (k.status === 'ARCHIVED' ? ' (diarkib)' : ''), BL.classId); }).join('') + '</select>',
         '<select id="bl-month" aria-label="Bulan">' + opt(0, 'Semua bulan', BL.month) + MONTHS_MS.map(function (n, i) { return opt(i + 1, n, BL.month); }).join('') + '</select>' +
         '<select id="bl-status" aria-label="Status">' + opt('', 'Semua status', BL.status) + ['DRAFT', 'COMPLETE', 'NOT_IMPLEMENTED'].map(function (k) { return opt(k, UI.label('form', k), BL.status); }).join('') + '</select>', (BL.month ? 1 : 0) + (BL.status ? 1 : 0)) +
-        '<div class="toolbar bl-filters">' + (r.readOnly ? '<span class="badge">Tahun lepas — baca sahaja</span>' : '') + '<span class="flex1"></span>' +
-        (!r.readOnly && active.length ? '<button class="btn primary sm" id="bl-new">+ Borang baharu</button>' : '') +
+        '<div class="toolbar bl-filters">' + (r.readOnly ? '<span class="badge">Tahun lepas — baca sahaja</span>' : r.expired ? ENDED : '') + '<span class="flex1"></span>' +
+        (!r.readOnly && !r.expired && active.length ? '<button class="btn primary sm" id="bl-new">+ Borang baharu</button>' : '') +
         (r.canPrint && r.classes.length ? '<button class="btn sm" id="bl-print">Cetak kumpulan</button>' : '') + '</div></div>' + list);
       bindGo(); bindFormCards();
       var re = function () { BL.page = 1; PAGES.borang(); };
@@ -3177,7 +3526,7 @@
       bfRender();
     });
   };
-  function bfEditable() { var r = BF.d; return r.isNew ? true : !!r.editable; }
+  function bfEditable() { var r = BF.d; return r.isNew ? true : !!r.editable && !r.expired; }
   /** Sel bagi tarikh: peta minggu takwim disahkan (PD-6B-11) jika ada, jika tidak peraturan hari bulan. */
   function bfCellOf(iso) {
     var wc = BF.d && BF.d.takwim && BF.d.takwim.weekCells;
@@ -3235,6 +3584,7 @@
     var main = '', more = [];
     if (r.isNew) main = '<button class="btn primary" id="bf-save">Simpan draf</button>';
     else if (r.readOnly) main = '<span class="badge">Tahun lepas — baca sahaja</span>';
+    else if (r.expired) { main = ENDED; if (r.editable && (r.isAmendment || f.versionNo === 1)) more.push(['bf-discard', r.isAmendment ? 'Batal pindaan' : 'Buang draf', 1]); }
     else if (ed) {
       main = '<button class="btn primary" id="bf-save">Simpan draf</button>';
       more.push(['bf-complete', 'Tandakan Lengkap']);
@@ -3748,8 +4098,9 @@
     var head = '<div class="section noprint bk-head"><div class="toolbar"><input type="search" id="bk-q" placeholder="' + (type === 'WS' ? 'Cari tajuk lembaran kerja' : 'Cari tajuk aktiviti') + '" value="' + esc(f.q || '') + '" aria-label="Carian">' +
       (mob ? '<button class="btn sm" id="bk-fbtn">Penapis' + (nf ? ' (' + nf + ')' : '') + '</button><span class="bk-brk"></span><span class="bk-n">' + (f.level === 'SM' ? 'Sekolah Menengah' : 'Sekolah Rendah') + ' · ' + B.total + ' item</span>'
         : '<span class="badge">' + (f.level === 'SM' ? 'Sekolah Menengah' : 'Sekolah Rendah') + '</span>') + // 6B-b: tahap ikut Profil sahaja
-      (r.readOnly ? '<span class="badge">Tahun lepas — baca sahaja</span>' : '<button class="btn primary sm" id="bk-new">+ ' + (type === 'WS' ? 'Muat naik lembaran kerja' : 'Cipta aktiviti') + '</button>') + '</div>' +
-      (r.showUnreviewed ? '<p class="small muted bk-unrev">Item KARIS bertanda <span class="badge warn">Belum disemak</span> belum melalui semakan pedagogi.</p>' : '') + '</div>';
+      (r.readOnly ? '<span class="badge">Tahun lepas — baca sahaja</span>' : r.expired ? ENDED : '<button class="btn primary sm" id="bk-new">+ ' + (type === 'WS' ? 'Muat naik lembaran kerja' : 'Cipta aktiviti') + '</button>') + '</div>' +
+      (r.expired ? '<div class="alert info">Pakej anda sudah tamat. Bahan ciptaan anda sahaja dipaparkan; anda boleh melihat, mencetak dan memadamnya.</div>' : '') +
+      (r.showUnreviewed && !r.expired ? '<p class="small muted bk-unrev">Item KARIS bertanda <span class="badge warn">Belum disemak</span> belum melalui semakan pedagogi.</p>' : '') + '</div>';
     var EL = {}; ((r.filters && r.filters.elements) || []).forEach(function (e) { EL[e.code] = tcase(e.name); });
     var list = B.items.length ? UI.table({ caption: type === 'WS' ? 'Bank Lembaran Kerja' : 'Bank Aktiviti', rows: B.items, cls: 'bk-tbl', label: function (it) { return it.title; },
       primary: function (it) { BK.sel = { type: type, id: it.id, year: r.year }; go(type === 'WS' ? 'bank-lk-butiran' : 'bank-aktiviti-butiran'); },
@@ -3759,7 +4110,7 @@
         { label: 'Amalan', w: 13, html: function (it) { return '<span class="pcode">' + esc(it.practice) + '</span>'; } },
         { label: 'Elemen', w: 17, prio: 2, html: function (it) { return esc(EL[it.element] || it.element || '-'); } },
         { label: 'Jenis', w: 21, html: function (it) { return srcBadge(it); } },
-        { label: 'Kegemaran', w: 14, cls: 'c-fav', html: function (it) { return '<button type="button" class="bk-fav' + (it.fav ? ' on' : '') + '" data-fav="' + esc(it.id) + '" aria-pressed="' + (it.fav ? 'true' : 'false') + '" aria-label="Kegemaran: ' + esc(it.title) + '" title="Kegemaran">' + (it.fav ? '★' : '☆') + '</button>'; } }] }) +
+        { label: 'Kegemaran', w: 14, cls: 'c-fav', html: function (it) { return '<button type="button" class="bk-fav' + (it.fav ? ' on' : '') + '" data-fav="' + esc(it.id) + '"' + (r.expired ? ' disabled' : '') + ' aria-pressed="' + (it.fav ? 'true' : 'false') + '" aria-label="Kegemaran: ' + esc(it.title) + '" title="Kegemaran">' + (it.fav ? '★' : '☆') + '</button>'; } }] }) +
       '<p class="small muted mt12">' + B.items.length + ' daripada ' + B.total + '</p>' + (B.next !== null && B.next !== undefined ? '<button class="btn" id="bk-more">Muat lagi</button>' : '')
       : '<div class="empty">' + icon(type === 'WS' ? 'menu-bank-lembaran-kerja' : 'menu-bank-aktiviti') + '<h2>Tiada padanan</h2><p class="muted">Ubah penapis atau carian.</p></div>';
     content(head + '<div class="bk-body">' + (mob ? '' : '<aside class="section bk-side">' + bkFilterHtml(type) + '</aside>') + '<div class="bk-main">' + list + '</div></div>');
@@ -3844,16 +4195,16 @@
       $('#pagetitle').textContent = 'Bank Aktiviti — ' + (tcode(it.code) || it.title);
       // 6C-D3: pautan kembali di atas; ★ ikon togol; "Cetak panduan" butang utama; Salin & Sunting dalam menu Tindakan; tiada nota sumber.
       var more = [];
-      if (!r.readOnly) more.push(['bd-copy', 'Salin & Sunting']);
-      if (own && !r.readOnly) { more.push(['bd-edit', 'Sunting']); more.push(['bd-del', 'Padam', 1]); }
+      if (!r.readOnly && !r.expired) more.push(['bd-copy', 'Salin & Sunting']);
+      if (own && !r.readOnly) { if (!r.expired) more.push(['bd-edit', 'Sunting']); more.push(['bd-del', 'Padam', 1]); }
       if (r.canCopyToCurrent) more.push(['bd-cty', 'Salin ke tahun semasa']);
       if (r.canPrint && !isPhone()) more.push(['bd-pdf', 'Muat turun PDF']);
       var acts = (r.canPrint ? '<button class="btn primary sm" id="bd-print">Cetak panduan</button>' : '') + actMenu(more);
       content('<div class="noprint bf-back"><button type="button" class="linkbtn backlink" id="bd-back">← Bank Aktiviti</button></div>' +
         '<div class="section bk-detail"><div class="bk-top">' + srcBadge(it) + stLabel(it) + '<span class="small muted">' + esc(tcode(it.code)) + '</span><span class="flex1"></span><span class="bk-acts noprint">' + acts + '</span></div>' +
-        '<div class="bk-h"><h2>' + esc(it.title) + '</h2>' + favBtn('bd-fav', r.fav) + '</div>' + (it.contexts.length ? '<div class="bk-ctxs">' + ctxChips(it.contexts) + '</div>' : '') + actBodyHtml(r) + '</div>');
+        '<div class="bk-h"><h2>' + esc(it.title) + '</h2>' + (r.expired ? '' : favBtn('bd-fav', r.fav)) + '</div>' + (it.contexts.length ? '<div class="bk-ctxs">' + ctxChips(it.contexts) + '</div>' : '') + actBodyHtml(r) + '</div>');
       $('#bd-back').onclick = function () { go('bank-aktiviti'); };
-      $('#bd-fav').onclick = function () { bkFav('ACT', it.id, $('#bd-fav')).then(function (x) { if (x && x.ok) r.fav = x.fav; }); };
+      if ($('#bd-fav')) $('#bd-fav').onclick = function () { bkFav('ACT', it.id, $('#bd-fav')).then(function (x) { if (x && x.ok) r.fav = x.fav; }); };
       if ($('#bd-copy')) $('#bd-copy').onclick = function () { BK.edit = { type: 'ACT', mode: 'copy', src: it }; go('bank-aktiviti-borang'); };
       if ($('#bd-edit')) $('#bd-edit').onclick = function () { BK.edit = { type: 'ACT', mode: 'edit', src: it }; go('bank-aktiviti-borang'); };
       if ($('#bd-del')) $('#bd-del').onclick = function () {
@@ -4185,8 +4536,8 @@
       if (it.kind === 'STRUCTURED' && r.canPrint) wmain = '<button class="btn primary sm" id="wd-print">Cetak A4</button>';
       else if (it.hasFile) wmain = '<button class="btn primary sm" id="wd-file">Muat turun fail</button>';
       if (it.kind === 'STRUCTURED' && r.canPrint && !isPhone()) more.push(['wd-pdf', 'Muat turun PDF']);
-      if (!r.readOnly && it.kind === 'STRUCTURED' && it.src === 'KARIS_CONTENT') more.push(['wd-copy', 'Salin & Sunting']);
-      if (own && !r.readOnly) { more.push(['wd-edit', 'Sunting']); more.push(['wd-del', 'Padam', 1]); }
+      if (!r.readOnly && !r.expired && it.kind === 'STRUCTURED' && it.src === 'KARIS_CONTENT') more.push(['wd-copy', 'Salin & Sunting']);
+      if (own && !r.readOnly) { if (!r.expired) more.push(['wd-edit', 'Sunting']); more.push(['wd-del', 'Padam', 1]); }
       if (r.canCopyToCurrent) more.push(['wd-cty', 'Salin ke tahun semasa']);
       if (it.hasFile && wmain.indexOf('wd-file') < 0) more.push(['wd-file', 'Muat turun fail']);
       var acts = wmain + actMenu(more);
@@ -4198,13 +4549,13 @@
         (it.hasFile ? kv('Fail', esc((it.fileName || it.code) + ' · ' + (it.fileMime === 'application/pdf' ? 'PDF' : it.fileMime === 'image/png' ? 'PNG' : 'JPG') + ' · ' + Math.round(it.fileBytes / 1024) + ' KB')) : '') + '</div>'; // 6C-D3: tiada nota sumber (positionNote/licenseNote) kepada guru
       content('<div class="noprint bf-back"><button type="button" class="linkbtn backlink" id="wd-back">← Bank Lembaran Kerja</button></div>' +
         '<div class="section"><div class="bk-top">' + srcBadge(it) + stLabel(it) + '<span class="flex1"></span><span class="bk-acts noprint">' + acts + '</span></div>' +
-        '<div class="bk-h"><h2>' + esc(it.title) + '</h2>' + favBtn('wd-fav', r.fav) + '</div>' + guide + '</div>' +
+        '<div class="bk-h"><h2>' + esc(it.title) + '</h2>' + (r.expired ? '' : favBtn('wd-fav', r.fav)) + '</div>' + guide + '</div>' +
         (it.kind === 'STRUCTURED' ? '<div class="section lk-preview"><div class="bk-top"><h3>Pratonton A4</h3><span class="flex1"></span>' +
           (it.src === 'KARIS_CONTENT' ? '<label class="toggle noprint"><input type="checkbox" id="wd-foot"' + (WS_FOOT ? ' checked' : '') + '> Papar kaki cetakan</label>' : '') +
           '</div><div class="scroll-frame" tabindex="0" role="region" aria-label="Pratonton A4" id="wd-sheet">' + wsSheetHtml(it, '', WS_FOOT) + '</div></div>' : '') +
         (it.hasFile && /^image\//.test(it.fileMime) ? '<div class="section"><h3>Pratonton</h3><div id="wd-img" class="proof"><div class="spinner"></div></div></div>' : ''));
       $('#wd-back').onclick = function () { go('bank-lembaran-kerja'); };
-      $('#wd-fav').onclick = function () { bkFav('WS', it.id, $('#wd-fav')); };
+      if ($('#wd-fav')) $('#wd-fav').onclick = function () { bkFav('WS', it.id, $('#wd-fav')); };
       if ($('#wd-act')) $('#wd-act').onclick = function () { BK.sel = { type: 'ACT', id: r.activity.id, year: r.year }; go('bank-aktiviti-butiran'); };
       if ($('#wd-copy')) $('#wd-copy').onclick = function () { BK.edit = { type: 'WS', mode: 'copy', src: it }; go('bank-lk-borang'); };
       if ($('#wd-edit')) $('#wd-edit').onclick = function () { BK.edit = { type: 'WS', mode: 'edit', src: it }; go('bank-lk-borang'); };

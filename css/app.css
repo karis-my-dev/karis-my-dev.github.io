@@ -1028,3 +1028,52 @@ label.chk input[type=checkbox] { width: 20px; height: 20px; min-height: 0; flex:
 .wait-t { margin: 4px 0 12px; }
 .cp-note { margin: 0 0 10px; }
 .boot { max-width: 760px; margin: 0 auto; padding: 24px 16px; }
+
+/* ---------- Iterasi 10: bar tamat, loceng, permohonan, resit ---------- */
+.subbar { background: var(--warn-bg); color: var(--ink); }
+.topbar .bell { position: relative; flex: none; width: 44px; height: 44px; }
+.bell-n { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #C62828; color: #fff; font-size: .7rem; font-weight: 700; line-height: 18px; text-align: center; }
+.bell-n[hidden] { display: none; }
+#bell-panel { position: fixed; right: 16px; z-index: 72; width: min(380px, calc(100vw - 16px)); max-height: min(560px, calc(100vh - 90px)); overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 40px rgba(23,20,43,.2); }
+#bell-panel:focus { outline: none; }
+.bell-h { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; padding: 4px 14px; background: #fff; border-bottom: 1px solid var(--line); }
+.bell-h .linkbtn { min-height: 44px; font-size: .85rem; }
+.bell-i { display: block; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--line); background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.bell-i:hover { background: var(--bg); }
+.bell-i:focus-visible { outline: 2px solid var(--purple); outline-offset: -2px; }
+.bell-i.unread { background: var(--lav); }
+.bell-i.unread .bell-t { font-weight: 700; }
+.bell-t, .bell-x, .bell-d { display: block; }
+.bell-x { font-size: .88rem; margin-top: 2px; }
+.bell-d { font-size: .78rem; color: var(--slate); margin-top: 4px; }
+.bell-f { margin: 0; padding: 14px; }
+@media (max-width: 767px) { #bell-panel { right: 8px; } }
+@media print { #bell-panel, .sens-dlg { display: none !important; } }
+.sens-dlg { z-index: 74; }
+.refcode { font-size: 1.1rem; letter-spacing: .04em; user-select: all; -webkit-user-select: all; }
+.ref-help { margin-top: -4px; }
+.msg-to { border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 14px; margin: 0 0 14px; }
+.msg-to .chk { display: flex; gap: 8px; align-items: center; min-height: 40px; }
+.msg-t { margin: 4px 6px 0 0; }
+#launch textarea { width: 100%; }
+#help details { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 0 18px; margin-bottom: 10px; }
+#help summary { min-height: 52px; display: flex; align-items: center; font-family: var(--font-h); font-weight: 700; cursor: pointer; }
+#help summary::before { content: "›"; margin-right: 10px; transition: transform .15s; }
+#help details[open] summary::before { transform: rotate(90deg); }
+#help details h3 { font-size: 1rem; margin: 16px 0 4px; }
+#help .tablewrap { overflow-x: auto; }
+#help table { border-collapse: collapse; width: 100%; }
+#help th, #help td { border: 1px solid var(--line); padding: 8px; text-align: center; }
+#help th:first-child, #help td:first-child { text-align: left; }
+/* Resit (jenis cetakan rb, A4 potret, satu halaman) */
+.rs-doc { font-family: Inter, Arial, sans-serif; font-size: 12pt; color: #000; }
+.rs-top { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #000; padding-bottom: 12px; }
+.rs-h { font-size: 18pt; margin: 0; }
+.rs-no { margin: 4px 0 0; }
+.rs-void { margin: 18px 0 0; border: 3px solid #C62828; color: #C62828; font-size: 24pt; font-weight: 700; text-align: center; padding: 6px; }
+.rs-t { width: 100%; border-collapse: collapse; margin: 22px 0; }
+.rs-t th, .rs-t td { border-bottom: 1px solid #999; padding: 9px 4px; text-align: left; vertical-align: top; font-size: 12pt; color: #000; background: none; }
+.rs-t th { width: 38%; font-weight: 600; text-transform: none; letter-spacing: 0; }
+.rs-top img { width: 96px; height: auto; }
+.rs-amt { display: flex; justify-content: space-between; align-items: center; border: 2px solid #000; padding: 12px 14px; font-size: 14pt; margin: 0 0 22px; }
+.rs-iss { margin: 0 0 40px; }

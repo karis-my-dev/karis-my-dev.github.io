@@ -37,8 +37,8 @@
   // Warna: ok hijau · warn kuning · err merah lembut · info ungu · '' kelabu
   var STATUS = {
     account: { ACTIVE: ['Aktif', 'ok'], DEACTIVATED: ['Dinyahaktif', 'err'], DELETING: ['Sedang dipadam', 'warn'], LOCKED: ['Dikunci', 'warn'] },
-    sub: { ACTIVE: ['Aktif', 'ok'], UPCOMING: ['Belum bermula', 'warn'], EXPIRED: ['Tamat', ''], SUSPENDED: ['Digantung', 'err'], NONE: ['Tiada langganan', ''], CANCELLED: ['Dibatalkan', ''] },
-    pay: { PENDING: ['Menunggu', 'warn'], APPROVED: ['Diluluskan', 'ok'], REJECTED: ['Ditolak', 'err'], CANCELLED: ['Dibatalkan', ''] },
+    sub: { ACTIVE: ['Aktif', 'ok'], UPCOMING: ['Belum bermula', 'warn'], EXPIRED: ['Tamat', ''], SUSPENDED: ['Digantung', 'err'], NONE: ['Tiada langganan', ''], CANCELLED: ['Dibatalkan', ''], REPLACED: ['Diganti', ''], PENDING: ['Menunggu kelulusan akaun', 'warn'] },
+    pay: { AWAITING_PROOF: ['Menunggu bukti', 'warn'], PENDING: ['Menunggu semakan', 'warn'], APPROVED: ['Diluluskan', 'ok'], REJECTED: ['Ditolak', 'err'], CANCELLED: ['Dibatalkan', ''], EXPIRED: ['Luput', ''], VOID: ['Kelulusan dibatalkan', 'err'] },
     form: { DRAFT: ['Draf', ''], COMPLETE: ['Lengkap', 'ok'], NOT_IMPLEMENTED: ['Tidak dilaksanakan', 'warn'] },
     plan: { DRAFT: ['Draf', 'warn'], FINAL: ['Muktamad', 'ok'], SUPERSEDED: ['Diganti', ''] },
     content: { DRAFT: ['Belum disemak', 'warn'], REVIEWED: ['Disemak', 'info'], PUBLISHED: ['Diterbitkan', 'ok'], RETIRED: ['Diarkib', ''] },
