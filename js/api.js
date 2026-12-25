@@ -43,9 +43,10 @@
       signal: ctl ? ctl.signal : undefined
     }).then(function (res) {
       return res.text().then(function (t) {
-        try { return JSON.parse(t); } catch (e) {
-          return { ok: false, code: 'SERVER_UNAVAILABLE', message: 'Pelayan tidak dapat dihubungi buat sementara. Cuba lagi sebentar.' };
-        }
+        var o = null; try { o = JSON.parse(t); } catch (e) { /* bukan JSON: halaman ralat Google */ }
+        // Google kadang-kadang menukar POST kepada GET semasa gangguan: jawapan doGet {ok:true, service} BUKAN hasil tindakan ini. Dicuba semula dengan opId yang sama.
+        if (!o || (o.service === 'KARIS API' && !('env' in o))) return { ok: false, code: 'SERVER_UNAVAILABLE', message: 'Pelayan tidak dapat dihubungi buat sementara. Cuba lagi sebentar.' };
+        return o;
       });
     }, function (err) {
       if (navigator.onLine === false) return offline();
