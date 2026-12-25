@@ -11,7 +11,8 @@
   // Halaman (mm) — sama dengan @page dalam css/app.css. sel = unit yang bermula di halaman baharu.
   var JENIS = {
     '': { w: 297, h: 210, l: 10, t: 10, b: 10, sel: '.ptable' }, bpa: { w: 210, h: 297, l: 18, t: 18, b: 14, sel: '.fp-sheet' },
-    lk: { w: 210, h: 297, l: 15.5, t: 15.5, b: 15.5, sel: '.lk-sheet' }, pa: { w: 210, h: 297, l: 16, t: 16, b: 16, sel: '.pa-doc' }, rb: { w: 210, h: 297, l: 16, t: 16, b: 16, sel: '.rb-doc' }
+    lk: { w: 210, h: 297, l: 15.5, t: 15.5, b: 15.5, sel: '.lk-sheet' }, pa: { w: 210, h: 297, l: 16, t: 16, b: 16, sel: '.pa-doc' }, rb: { w: 210, h: 297, l: 16, t: 16, b: 16, sel: '.rb-doc' },
+    sk: { w: 297, h: 210, l: 12, t: 12, b: 12, sel: '.sk-doc' }
   };
   function rgba(c) { var m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return null; var a = m[1].split(/[ ,\/]+/).map(Number); return a.length > 3 && a[3] === 0 ? null : { c: a.slice(0, 3).map(function (x) { return N(x / 255); }).join(' '), a: a.length > 3 ? a[3] : 1 }; }
   function warna(c) { var x = rgba(c); return x && x.c; }

@@ -985,3 +985,38 @@ h2:has(> svg.ic), h3:has(> svg.ic) { display: flex; align-items: center; gap: 8p
 .pdf-btns { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 10px; }
 .pdf-btns .btn { width: 100%; min-height: 48px; justify-content: center; }
 #pdf-st { overflow-wrap: anywhere; }
+
+/* ---------- Iterasi 9A: Senarai Murid dan cetakannya ---------- */
+.sm-bar { align-items: flex-end; flex-wrap: wrap; gap: 10px; }
+.sm-f { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.toolbar .sm-f select, .toolbar .sm-f input { flex: 0 0 auto; height: 44px; min-height: 0; width: 100%; max-width: 100%; }
+.sm-act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sm-foot { margin: 12px 0 0; }
+.sm-ack .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.sm-ack ul { margin: 0 0 14px; padding-left: 20px; } .sm-ack li { margin: 4px 0; }
+.sm-lock h2 { display: flex; align-items: center; gap: 8px; }
+.sp-l { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+.sp-r { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); min-height: 44px; }
+.sp-r:last-child { border-bottom: 0; }
+.sp-i { flex: 0 0 18px; text-align: center; font-weight: 700; }
+.sp-n { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; } .sp-n input { width: 100%; }
+.sp-m { display: block; font-size: .85em; } .sp-r.bad .sp-m, .sp-r.bad .sp-i { color: #b42318; } .sp-r.dup .sp-m, .sp-r.dup .sp-i { color: #8a4b00; } .sp-r.ok .sp-i { color: #0a6b3d; }
+#sp-t { width: 100%; }
+@media (max-width: 600px) {
+  .sm-f { flex: 1 1 100%; } .sm-act { width: 100%; } .sm-act > .btn { flex: 1 1 auto; }
+  .sp-r:has([data-keep]) { flex-wrap: wrap; } .sp-r .sp-n { flex-basis: 50%; } .sp-r > .chk { order: 3; flex-basis: 100%; padding-left: 28px; }
+}
+.sk-doc { font-family: var(--font); color: #000; font-size: 10pt; }
+.sm-pt { font-size: 10pt; line-height: 1.25; table-layout: fixed; }
+.sm-pt thead { display: table-header-group; break-inside: avoid; }
+.sm-pt th, .sm-pt td { border-color: #000; overflow-wrap: anywhere; } .sm-pt th { text-transform: none; letter-spacing: 0; white-space: normal; }
+.sm-pt .sm-no { width: 11mm; text-align: center; } .sm-pt .sm-nt { width: 58mm; } .sm-ck .sm-nm { width: 70mm; }
+.sm-ck th { text-align: center; } .sm-ck td { padding-top: 4pt; padding-bottom: 4pt; } .sm-ck .sm-am { font-weight: 400; font-size: 8.5pt; } .sm-key { margin: 0 0 6pt; }
+@page sk { size: A4 landscape; margin: 12mm; }
+@media print {
+  body.printing-sk .sk-doc { page: sk; }
+  body.print-mob .sk-doc { page: auto !important; }
+}
+
+label.chk { display: flex; align-items: flex-start; gap: 10px; min-height: 24px; cursor: pointer; }
+label.chk input[type=checkbox] { width: 20px; height: 20px; min-height: 0; flex: 0 0 20px; margin: 1px 0 0; }

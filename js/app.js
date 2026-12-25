@@ -68,7 +68,7 @@
   // IndexedDB atau cache service worker. Dikosongkan apabila token bertukar dan selepas setiap tulisan.
   // Skrin yang pernah dibuka dipaparkan serta-merta, kemudian disemak semula di latar (stale-while-revalidate).
   var RC_READ = {};
-  ['dashboard.load', 'class.list', 'form.list', 'plan.load', 'catalog.load', 'bank.act.list', 'bank.ws.list', 'sub.load', 'profile.load',
+  ['dashboard.load', 'class.list', 'student.list', 'form.list', 'plan.load', 'catalog.load', 'bank.act.list', 'bank.ws.list', 'sub.load', 'profile.load',
     'school.load', 'admin.dashboard', 'admin.teachers', 'admin.payments', 'admin.audit', 'admin.settings', 'admin.schools',
     'admin.catalogStatus', 'admin.content.list', 'admin.retention'].forEach(function (a) { RC_READ[a] = true; });
   var RC = { tok: null, map: {}, gen: 0, reval: 0 };
@@ -788,7 +788,7 @@
       else if (r === 'borang-isi') go('borang');
       else if (r === 'bank-aktiviti-butiran' || r === 'bank-aktiviti-borang') go('bank-aktiviti');
       else if (r === 'bank-lk-butiran' || r === 'bank-lk-borang') go('bank-lembaran-kerja');
-      else if (['dashboard', 'rancangan-tahunan', 'kelas', 'borang', 'profil', 'bank-aktiviti', 'bank-lembaran-kerja'].indexOf(r) >= 0) go(r);
+      else if (['dashboard', 'rancangan-tahunan', 'kelas', 'borang', 'profil', 'bank-aktiviti', 'bank-lembaran-kerja', 'senarai-murid', 'profil-murid'].indexOf(r) >= 0) go(r);
       return true;
     });
   }
@@ -813,7 +813,7 @@
   // ------------------------------------------------------------ Penghala halaman
   var PAGES = {};
   // 6C-C2: halaman anak → butang kembali pelayar/telefon kembali ke senarai induk.
-  var CHILD = { 'borang-isi': 'borang', 'bank-aktiviti-butiran': 'bank-aktiviti', 'bank-lk-butiran': 'bank-lembaran-kerja', 'bank-aktiviti-borang': 'bank-aktiviti', 'bank-lk-borang': 'bank-lembaran-kerja' };
+  var CHILD = { 'borang-isi': 'borang', 'bank-aktiviti-butiran': 'bank-aktiviti', 'bank-lk-butiran': 'bank-lembaran-kerja', 'bank-aktiviti-borang': 'bank-aktiviti', 'bank-lk-borang': 'bank-lembaran-kerja', 'profil-murid': 'senarai-murid' };
   var popSkip = false;
   function histChild() { return !!(history.state && history.state.karisChild); }
   function histSync(route) {
@@ -1291,7 +1291,7 @@
         };
         if (!d.packageId || !d.startDate || !d.endDate) return send(); // pelayan memulangkan ralat medan
         return UI.confirm({ title: 'Simpan langganan?', ok: 'Ya, simpan', danger: d.adminStatus !== 'ACTIVE',
-          body: (d.subscriptionId ? 'Ubah langganan ' : 'Tetapkan langganan ') + pkName(d.packageId) + ' (' + UI.label('sub', d.adminStatus) + ') untuk ' + r.teacher.fullName + ', ' + fmtDate(d.startDate) + ' hingga ' + fmtDate(d.endDate) + '? Akses guru kepada fungsi pakej berubah serta-merta.' })
+          body: (d.subscriptionId ? 'Ubah langganan ' : 'Tetapkan langganan ') + pkName(d.packageId) + ' (' + UI.label('sub', d.adminStatus) + ') untuk ' + r.teacher.fullName + ', ' + fmtDate(d.startDate) + ' hingga ' + fmtDate(d.endDate) + '? Akses guru kepada fungsi pakej berubah serta-merta.' + (d.packageId === 'BASIC' ? '' : ' Pakej ini membolehkan guru merekod nama murid. Pastikan guru telah membaca Notis Privasi KARIS.') })
           .then(function (ok) { return ok ? send() : undefined; });
       });
     });
@@ -1568,12 +1568,12 @@
   function readText(file) {
     return new Promise(function (resolve, reject) { var fr = new FileReader(); fr.onload = function () { resolve(String(fr.result)); }; fr.onerror = reject; fr.readAsText(file, 'utf-8'); });
   }
-  function parseCsv(text) { // RFC 4180 ringkas (sama seperti Plan.js parseCsv_)
+  function parseCsv(text, sep) { // RFC 4180 ringkas (sama seperti Plan.js parseCsv_)
     var rows = [], row = [], f = '', q = false, s = String(text || '').replace(/^﻿/, '');
     for (var i = 0; i < s.length; i++) {
       var c = s.charAt(i);
       if (q) { if (c === '"') { if (s.charAt(i + 1) === '"') { f += '"'; i++; } else q = false; } else f += c; }
-      else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '"') q = true; else if (c === (sep || ',')) { row.push(f); f = ''; }
       else if (c === '\n' || c === '\r') { if (c === '\r' && s.charAt(i + 1) === '\n') i++; row.push(f); f = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
       else f += c;
     }
@@ -2154,7 +2154,7 @@
     var cls = ['printing'].concat(kind ? ['printing-' + kind] : [], mob ? ['print-mob'] : []);
     // @page tanpa nama: enjin yang mengabaikan halaman bernama tetap mendapat orientasi dan jidar yang betul. insertRule, bukan <style>: CSP menyekat gaya sebaris.
     var sh = document.styleSheets[0], pg = null;
-    if (mob) try { pg = sh.cssRules[sh.insertRule('@page { size: A4 ' + (kind ? 'portrait' : 'landscape') + '; margin: 8mm 10mm; }', sh.cssRules.length)]; } catch (e) { pg = null; }
+    if (mob) try { pg = sh.cssRules[sh.insertRule('@page { size: A4 ' + (kind && kind !== 'sk' ? 'portrait' : 'landscape') + '; margin: 8mm 10mm; }', sh.cssRules.length)]; } catch (e) { pg = null; }
     b.classList.add.apply(b.classList, cls);
     var done = function () {
       b.classList.remove.apply(b.classList, cls); window.removeEventListener('afterprint', done);
@@ -2377,6 +2377,300 @@
     });
   }
 
+  // ------------------------------------------------------------ Iterasi 9A: Senarai Murid, profil asas, cetakan (pakej Medium dan Premium)
+  // Nama murid berada dalam memori halaman sahaja (RC). Teks yang ditampal atau fail CSV dibaca di sini; HANYA nama dihantar ke pelayan.
+  // Simpan, arkib dan padam menunggu jawapan pelayan (PD-9-21: tidak optimistik; butang dikunci semasa menunggu).
+  var SM = { d: null, cls: '', q: '', st: 'ACTIVE', id: '' };
+  var STU_BAN = [[/kad pengenalan|my ?kid|my ?kad|sijil lahir|\bno\.? ?(kp|ic|k\/p)\b|\b(kp|ic|nric)\b/i, 'nombor pengenalan'], [/alamat|address|poskod/i, 'alamat'], [/tel|phone|h\/?p\b|bimbit|whatsapp/i, 'telefon'], [/lahir|birth|dob|umur/i, 'tarikh lahir'],
+    [/bapa|ibu|penjaga|waris|parent/i, 'ibu bapa atau penjaga'], [/e-?mel|e-?mail/i, 'e-mel'], [/jantina|gender|sex/i, 'jantina'], [/kaum|bangsa|race|etnik/i, 'kaum'], [/agama|relig/i, 'agama'], [/sihat|penyakit|oku|health|alahan/i, 'kesihatan']];
+  /** Peraturan yang sama dengan pelayan (SvcMurid.js stuNameNorm_ dan stuNameError_); ujian unit membandingkan kedua-duanya. */
+  function stuNorm(v) { return String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\ufeff]/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function stuErr(n) {
+    if (!n) return 'Isi nama murid.';
+    if (n.length > 100) return 'Nama melebihi 100 aksara.';
+    if (/@/.test(n)) return 'Mengandungi e-mel. Isi nama sahaja.';
+    if (/\d(?:[\s\-\/.]?\d){7,}/.test(n)) return 'Mengandungi nombor panjang. Isi nama sahaja.';
+    if (/\b(jalan|jln|lorong|lrg|poskod|persiaran)\b/i.test(n) || (/\d/.test(n) && /\b(taman|tmn|kampung|kg|blok|flat|pangsapuri|felda|batu)\b/i.test(n))) return 'Mengandungi alamat. Isi nama sahaja.';
+    if (!/[^\s\d\W_]|[^\x00-\x7f]|\d/.test(n)) return 'Isi nama murid.';
+    return '';
+  }
+  /** Teks tampal/CSV → { cols: [{label, ban}], rows, name }. Tab (Excel), koma bertitik atau koma; satu lajur = satu nama setiap baris. */
+  function stuParse(text) {
+    var t = String(text || '').replace(/^\ufeff/, ''), L = t.split(/\r\n|\r|\n/).filter(function (x) { return x.trim(); }), sep = '';
+    if (/\t/.test(t)) sep = '\t';
+    else [';', ','].some(function (c) { // nama seperti "Contoh, Ali" tidak dipecahkan kecuali semua baris mempunyai bilangan lajur yang sama
+      var n = L.map(function (x) { return x.replace(/"[^"]*"/g, '').split(c).length; });
+      if (L.length > 1 && n[0] > 1 && n.every(function (x) { return x === n[0]; })) { sep = c; return true; } return false;
+    });
+    var rows = (sep ? parseCsv(t, sep) : L.map(function (x) { return [/^\s*"[^]*"\s*$/.test(x) ? x.trim().slice(1, -1).replace(/""/g, '"') : x]; })).map(function (r) { return r.map(stuNorm); }).filter(function (r) { return r.some(Boolean); });
+    var w = rows.reduce(function (a, r) { return Math.max(a, r.length); }, 0), isName = function (c) { return /^(nama( (penuh|murid|pelajar))?|(student |full )?name)$/i.test(c.replace(/[*:]/g, '').trim()); };
+    var h = -1; rows.slice(0, 10).some(function (r, i) { if (r.some(isName)) { h = i; return true; } return false; }); // tajuk senarai sekolah di atas pengepala turut dilangkau
+    var head = h >= 0 ? rows[h] : null, body = h >= 0 ? rows.slice(h + 1) : rows, cols = [], best = -1, name = 0;
+    for (var j = 0; j < w; j++) {
+      var lb = head ? head[j] || '' : '', ban = STU_BAN.filter(function (b) { return lb && !isName(lb) && b[0].test(lb); })[0];
+      cols.push({ label: lb && lb.length <= 40 && !/\d{6}/.test(lb) ? lb : 'Lajur ' + (j + 1), ban: ban ? ban[1] : '' });
+      var sc = head && isName(lb) ? 1e6 : body.reduce(function (a, r) { var v = r[j] || ''; return a + (v && !/\d/.test(v) && !/@/.test(v) ? Math.min(v.length, 40) + (/\s/.test(v) ? 10 : 0) : 0); }, 0);
+      if (sc > best) { best = sc; name = j; }
+    }
+    return { cols: cols, rows: body, name: name };
+  }
+  function stuKey(n) { return n.toLocaleLowerCase(); }
+  function smLoad(then) {
+    call('student.list', { year: yearSel() }).then(function (r) {
+      if (!r.ok) return r.code === 'ENTITLEMENT' ? lockedPage(SM.m, r) : errorBox(r);
+      SM.d = r;
+      if (!r.classes.some(function (k) { return k.id === SM.cls; })) SM.cls = r.classes.length ? r.classes[0].id : '';
+      if (then) then(); else smRender();
+    });
+  }
+  function smCls(id) { return SM.d.classes.filter(function (k) { return k.id === id; })[0] || null; }
+  function smIn(id, st) { return SM.d.students.filter(function (x) { return x.c === id && (!st || x.s === st); }); }
+  function smClsOpts(all) { return SM.d.classes.filter(function (k) { return all || k.status === 'ACTIVE'; }).map(function (k) { return { value: k.id, label: k.label + (k.status === 'ARCHIVED' ? ' (diarkib)' : '') }; }); }
+  function smSort(a) { return a.slice().sort(function (x, y) { return x.n.localeCompare(y.n, 'ms', { numeric: true }); }); }
+  var STU_HINT = 'Dalam tempoh perintis, gunakan nama panggilan atau kod. Jangan masukkan nombor MyKid, alamat, telefon atau maklumat kesihatan.';
+
+  PAGES['senarai-murid'] = function (m) { SM.m = m || SM.m; if (m && m.state === 'LOCKED') return PAGES.modul(m); smLoad(); };
+  function smAck() {
+    content('<div class="section sm-ack"><h2>Akuan sebelum merekod murid</h2><p>Akuan ini dibuat sekali sahaja. Tarikh dan masa disimpan.</p>' +
+      '<ul><li>Rekod nama (atau nama panggilan atau kod), kelas dan tahun sahaja.</li><li>Jangan masukkan nombor MyKid, alamat, telefon, foto, maklumat kesihatan atau agama.</li><li>Hanya anda boleh melihat murid anda dalam KARIS.</li></ul>' +
+      '<form id="ackf" novalidate><div class="form-alert hidden" role="alert"></div><div class="field"><label class="chk"><input type="checkbox" id="f-accepted" name="accepted"> <span>' + esc(SM.d.ackText) + '</span></label><div class="error" id="f-accepted-err"></div></div>' +
+      '<div class="actions"><button class="btn primary" type="submit">Sahkan akuan</button> <button class="btn" type="button" data-go="privasi">Baca Notis Privasi</button></div></form></div>');
+    bindGo();
+    onSubmit($('#ackf'), function (v, form) {
+      if (!v.accepted) return showErrors(form, { ok: false, errors: { accepted: 'Tandakan akuan untuk meneruskan.' } });
+      return call('student.ack', { accepted: true }, { write: true }).then(function (r) { if (!r.ok) return showErrors(form, r); toast('Akuan disimpan.'); go('senarai-murid'); });
+    });
+  }
+  function smRender() {
+    var d = SM.d;
+    if (!d.ack) return smAck();
+    var k = smCls(SM.cls), n = k ? smIn(k.id, 'ACTIVE').length : 0, arc = k ? smIn(k.id, 'ARCHIVED').length : 0, w = d.canWrite && k && k.status === 'ACTIVE';
+    var notes = (d.readOnly ? '<div class="alert info">Tahun lepas: baca sahaja. Anda masih boleh mencetak dan memadam murid.</div>' : '') +
+      (!d.entitled ? '<div class="alert warn">Pakej semasa anda tidak merangkumi fungsi murid. Anda boleh melihat, mencetak dan memadam murid, tetapi tidak boleh menambah atau menyunting.</div>' : '');
+    if (!k) {
+      content(notes + '<div class="section empty">' + icon('menu-pengurusan-kelas') + '<h2>Belum ada kelas bagi ' + d.year + '</h2><p class="muted">Cipta kelas dahulu, kemudian tambah murid.</p>' + (d.readOnly ? '' : '<button class="btn primary" data-go="kelas">Pengurusan Kelas</button>') + '</div>');
+      return bindGo();
+    }
+    var more = [
+      n ? { label: 'Cetak senarai kelas', run: function () { smPrint('LIST'); } } : null,
+      n ? { label: 'Muat turun PDF senarai kelas', run: function () { smPrint('LIST', 0, true); } } : null,
+      n ? { label: 'Senarai semak kosong', run: smCheckModal } : null,
+      w ? { label: 'Bawa murid dari tahun lepas', run: smPromote } : null,
+      n + arc ? { label: 'Padam semua murid kelas ini', risky: true, run: function () { smDelete(smIn(k.id)); } } : null
+    ];
+    content(notes + '<div class="section"><div class="toolbar sm-bar"><label class="sm-f" for="sm-cls"><span class="small muted">Kelas</span><select id="sm-cls">' +
+      smClsOpts(true).map(function (o) { return '<option value="' + esc(o.value) + '"' + (o.value === k.id ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="sm-f" for="sm-q"><span class="small muted">Cari dalam semua kelas</span><input id="sm-q" type="search" autocomplete="off" value="' + esc(SM.q) + '"></label>' +
+      '<label class="sm-f" for="sm-st"><span class="small muted">Status</span><select id="sm-st">' + [['ACTIVE', 'Aktif'], ['ARCHIVED', 'Diarkib'], ['', 'Semua']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === SM.st ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+      '<span class="flex1"></span><span class="sm-act">' + (w ? '<button class="btn primary sm" id="sm-new">+ Tambah murid</button><button class="btn sm" id="sm-paste">Tampal senarai</button>' : '') +
+      UI.menu(more, '', { aria: 'Cetak dan tindakan lain', cls: 'act-menu', inner: 'Cetak / Tindakan <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5z"/></svg>' }) + '</span></div>' +
+      '<div id="sm-list"></div><p class="small muted sm-foot">' + n + ' murid aktif' + (arc ? ' · ' + arc + ' diarkib' : '') + ' dalam ' + esc(k.label) + ' · Data ini dipadam pada ' + esc(d.purgeDate) + '.</p></div>');
+    smList();
+    $('#sm-cls').onchange = function () { SM.cls = this.value; SM.q = ''; this.blur(); smRender(); $('#sm-cls').focus(); };
+    $('#sm-st').onchange = function () { SM.st = this.value; smList(); };
+    $('#sm-q').oninput = function () { SM.q = this.value; smList(); };
+    if (w) { $('#sm-new').onclick = function () { smModal(null); }; $('#sm-paste').onclick = smPaste; }
+  }
+  function smList() {
+    var d = SM.d, q = stuKey(stuNorm(SM.q)), box = $('#sm-list'), rows = smSort(d.students.filter(function (x) { return (q ? stuKey(x.n).indexOf(q) >= 0 : x.c === SM.cls) && (!SM.st || x.s === SM.st); }));
+    if (!box) return;
+    var badge = function (x) { return x.s === 'ARCHIVED' ? '<span class="badge">Diarkib</span>' : '<span class="badge ok">Aktif</span>'; }, lab = function (x) { var k = smCls(x.c); return k ? k.label : '—'; };
+    box.innerHTML = UI.table({ caption: 'Senarai murid', rows: rows, cls: 'sm-tbl', label: function (x) { return x.n; }, empty: q ? 'Tiada murid sepadan.' : SM.st === 'ARCHIVED' ? 'Tiada murid diarkib dalam kelas ini.' : 'Belum ada murid dalam kelas ini.' + (d.canWrite ? ' Gunakan "Tampal senarai" untuk menambah seluruh kelas.' : ''),
+      primary: smOpen, mob: function (x) { return { t: esc(x.n), s: [esc(lab(x))], b: x.s === 'ARCHIVED' ? badge(x) : '' }; }, cols: [
+        { label: 'Bil.', w: 10, num: true, prio: 2, html: function (x, i) { return i + 1; } },
+        { label: 'Nama', html: function (x) { return esc(x.n); } },
+        { label: 'Kelas', w: 20, html: function (x) { return esc(lab(x)); } },
+        { label: 'Status', w: 14, html: badge }],
+      actions: smActs });
+  }
+  function smActs(x) {
+    var d = SM.d, arch = x.s === 'ARCHIVED';
+    return [S.route === 'profil-murid' ? null : { label: 'Buka profil', run: function () { smOpen(x); } },
+      d.canWrite ? { label: 'Tukar nama atau kelas', run: function () { smModal(x); } } : null,
+      !d.canWrite ? null : arch ? { label: 'Pulihkan murid', run: function () { smStatus(x, 'ACTIVE'); } } : { label: 'Arkibkan murid', risky: true, confirm: { title: 'Arkibkan murid?', body: 'Arkibkan ' + x.n + '? Murid tidak lagi muncul dalam cetakan kelas. Rekod kekal dan boleh dipulihkan.', ok: 'Ya, arkibkan' }, run: function () { smStatus(x, 'ARCHIVED'); } },
+      { label: 'Padam murid', risky: true, run: function () { smDelete([x]); } }];
+  }
+  function smOpen(x) { SM.id = x.id; go('profil-murid'); }
+  /** Selepas pelayan MENGESAHKAN tulisan (tidak optimistik). ubah(senarai) → senarai baharu daripada jawapan pelayan, tanpa panggilan kedua; tiada ubah → baca semula.
+   *  Cache bacaan sudah dibuang oleh tulisan (rcDrop), jadi lawatan seterusnya tetap membaca pelayan. */
+  function smAfter(msg, ubah) {
+    closeModal(); toast(msg); if (S.route !== 'senarai-murid' && S.route !== 'profil-murid') return;
+    S.pageSeq++;
+    if (!ubah) return pageOf(S.route).fn(pageOf(S.route).m);
+    SM.d.students = ubah(SM.d.students); if (S.route === 'profil-murid') spRender(); else smRender();
+  }
+  function smSet(id, o) { return function (a) { return a.map(function (y) { return y.id === id ? Object.assign({}, y, o) : y; }); }; }
+  function smStatus(x, to) {
+    toast(to === 'ACTIVE' ? 'Memulihkan…' : 'Mengarkibkan…');
+    call('student.status', { year: SM.d.year, id: x.id, status: to, baseVersion: x.v }, { write: true }).then(function (r) { if (!r.ok) return toast(r.message || 'Ralat.'); smAfter(to === 'ACTIVE' ? 'Murid dipulihkan.' : 'Murid diarkib.', smSet(x.id, { s: to, v: r.version })); });
+  }
+  /** Padam kekal: pop-up Ya/Batal menamakan murid dan kesan merentas tahun; tidak optimistik; tekan berganda dihalang. */
+  function smDelete(list) {
+    if (!list.length) return;
+    var one = list.length === 1, k = smCls(list[0].c);
+    openModal('<h2>' + (one ? 'Padam murid?' : 'Padam semua murid?') + '</h2><form id="smd" novalidate><div class="form-alert hidden" role="alert"></div><p>' + (one ? 'Padam <b>' + esc(list[0].n) + '</b>?' : 'Padam <b>' + list.length + ' murid</b> dalam kelas <b>' + esc(k ? k.label : '') + '</b>, termasuk yang diarkib?') + '</p>' +
+      '<p>Rekod dalam <b>semua tahun</b> dipadam, termasuk pemerhatian dan rumusan jika ada. Tindakan ini tidak boleh dibatalkan.</p>' +
+      '<div class="modal-actions"><button type="button" class="btn" id="smdx">Batal</button><button type="submit" class="btn danger">Ya, padam</button></div></form>');
+    $('#smdx').onclick = closeModal; $('#smdx').focus();
+    onSubmit($('#smd'), function (v, form) {
+      $('#smdx').disabled = true;
+      return call('student.delete', { ids: list.map(function (x) { return x.id; }) }, { write: true }).then(function (r) {
+        if (!r.ok) { $('#smdx').disabled = false; return showErrors(form, r); }
+        if (S.route === 'profil-murid') { closeModal(); SM.id = ''; toast('Murid dipadam.'); return go('senarai-murid'); }
+        var del = {}; list.forEach(function (y) { del[y.id] = 1; });
+        smAfter(one ? 'Murid dipadam.' : r.count + ' murid dipadam.', function (a) { return a.filter(function (y) { return !del[y.id]; }); });
+      });
+    });
+  }
+  function smModal(x) {
+    var again = false;
+    openModal('<h2>' + (x ? 'Tukar nama atau kelas' : 'Tambah murid') + '</h2><form id="smf" novalidate><div class="form-alert hidden" role="alert"></div>' +
+      field({ name: 'name', label: 'Nama, nama panggilan atau kod', value: x ? x.n : '', hint: STU_HINT, required: true, autocomplete: 'off', extra: ' maxlength="100"' }) +
+      field({ name: 'classId', label: 'Kelas', type: 'select', value: x ? x.c : SM.cls, options: smClsOpts(false).concat(x && smCls(x.c) && smCls(x.c).status !== 'ACTIVE' ? [{ value: x.c, label: smCls(x.c).label + ' (diarkib)' }] : []) }) +
+      '<div class="modal-actions"><button type="button" class="btn" id="smx">Batal</button><button type="submit" class="btn primary">Simpan</button></div></form>');
+    $('#smx').onclick = closeModal;
+    onSubmit($('#smf'), function (v, form) {
+      var n = stuNorm(v.name), e = stuErr(n), dup = smIn(v.classId).some(function (y) { return (!x || y.id !== x.id) && stuKey(y.n) === stuKey(n); });
+      if (e) return showErrors(form, { ok: false, errors: { name: e } });
+      if (dup && again !== n) { again = n; return showErrors(form, { ok: false, errors: { name: 'Nama yang sama wujud dalam kelas ini. Tekan Simpan sekali lagi jika betul.' } }); }
+      var p = { year: SM.d.year, classId: v.classId, name: n }; if (x) { p.id = x.id; p.baseVersion = x.v; }
+      return call('student.save', p, { write: true }).then(function (r) { if (!r.ok) return showErrors(form, r); SM.cls = v.classId; smAfter(x ? 'Murid dikemas kini.' : 'Murid ditambah.', x ? smSet(x.id, { n: n, c: v.classId, v: r.version }) : function (a) { return a.concat([{ id: r.id, c: v.classId, n: n, s: 'ACTIVE', v: r.version }]); }); });
+    });
+  }
+  /** Tampal senarai: pratonton penuh dalam pelayar. Lajur selain nama tidak pernah dihantar. */
+  function smPaste() {
+    var k = smCls(SM.cls), have = {}, P = null, L = [], room = SM.d.max - smIn(k.id, 'ACTIVE').length;
+    smIn(k.id).forEach(function (x) { have[stuKey(x.n)] = 1; });
+    openModal('<h2>Tampal senarai murid · ' + esc(k.label) + '</h2><form id="spf" novalidate><div class="form-alert hidden" role="alert"></div><div id="sp1"><div class="field"><label for="sp-t">Tampal daripada Excel, atau satu nama setiap baris</label><textarea id="sp-t" rows="8" autocomplete="off" spellcheck="false"></textarea>' +
+      '<div class="hint">' + esc(STU_HINT) + ' Lajur lain dibuang dalam peranti ini dan tidak dihantar.</div></div><div class="field"><label for="sp-f">Atau pilih fail CSV</label><input type="file" id="sp-f" accept=".csv,.txt,text/csv,text/plain"><div class="hint">Fail Excel (.xlsx): buka fail, salin senarai, kemudian tampal di atas.</div></div></div>' +
+      '<div id="sp2" class="hidden"></div><div class="modal-actions"><button type="button" class="btn hidden" id="sp-b">Kembali</button><span class="flex1"></span><button type="button" class="btn" id="sp-x">Batal</button><button type="button" class="btn primary" id="sp-n">Pratonton</button><button type="submit" class="btn primary hidden" id="sp-s" disabled>Simpan</button></div></form>', true);
+    var form = $('#spf'), step = function (two) { $('#sp1').classList.toggle('hidden', two); ['#sp2', '#sp-b', '#sp-s'].forEach(function (s) { $(s).classList.toggle('hidden', !two); }); $('#sp-n').classList.toggle('hidden', two); if (!two) $('#sp-t').focus(); };
+    var fail = function (t) { showErrors(form, { ok: false, message: t }); };
+    var build = function () { // baris daripada lajur nama; nombor bilangan "1." di hadapan dibuang
+      L = P.rows.map(function (r) { return stuNorm(String(r[P.name] || '').replace(/^\d{1,3}[.)]\s+/, '')); }).filter(Boolean).map(function (n) { return { n: n, keep: false }; }); eval_(); draw();
+    };
+    var eval_ = function () { var seen = {}; L.forEach(function (x) { var c = stuKey(x.n); x.e = stuErr(x.n); x.d = !x.e && (have[c] ? 'Nama sama wujud dalam kelas ini' : seen[c] ? 'Nama berulang dalam senarai ini' : ''); if (!x.e) seen[c] = 1; }); };
+    var picked = function () { return L.filter(function (x) { return !x.e && (!x.d || x.keep); }); };
+    var sum = function () {
+      var ok = picked().length, bad = L.filter(function (x) { return x.e; }).length, dup = L.filter(function (x) { return x.d && !x.keep; }).length, over = ok > room;
+      $('#sp-sum').innerHTML = '<b>' + ok + ' sedia disimpan</b>' + (dup ? ' · ' + dup + ' nama berulang tidak disimpan' : '') + (bad ? ' · ' + bad + ' perlu dibetulkan atau dibuang' : '') + (over ? '<br><span class="error">Maksimum ' + SM.d.max + ' murid bagi satu kelas. Ruang yang tinggal: ' + room + '.</span>' : '');
+      $('#sp-s').disabled = !ok || !!bad || over;
+    };
+    var rowHtml = function (x, i) {
+      return '<li class="sp-r ' + (x.e ? 'bad' : x.d && !x.keep ? 'dup' : 'ok') + '" data-i="' + i + '"><span class="sp-i" aria-hidden="true">' + (x.e ? '✗' : x.d && !x.keep ? '!' : '✓') + '</span>' +
+        '<span class="sp-n">' + (x.e || x.edit ? '<input type="text" maxlength="100" aria-label="Nama baris ' + (i + 1) + '" value="' + esc(x.n) + '"' + (x.e ? ' aria-invalid="true"' : '') + '>' : esc(x.n)) + (x.e || x.d ? '<span class="sp-m">' + esc(x.e || x.d) + '</span>' : '') + '</span>' +
+        (x.d ? '<label class="chk small"><input type="checkbox" data-keep' + (x.keep ? ' checked' : '') + '> <span>Masukkan juga</span></label>' : '') + '<button type="button" class="btn sm" data-del aria-label="Buang baris ' + (i + 1) + '">Buang</button></li>';
+    };
+    var rows = function () { $('#sp-l').innerHTML = L.map(rowHtml).join(''); sum(); };
+    var draw = function () {
+      var other = P.cols.filter(function (c, j) { return j !== P.name; }), ban = other.filter(function (c) { return c.ban; });
+      $('#sp2').innerHTML = (P.cols.length > 1 ? '<div class="field"><label for="sp-c">Lajur nama</label><select id="sp-c">' + P.cols.map(function (c, j) { return '<option value="' + j + '"' + (j === P.name ? ' selected' : '') + '>' + esc(c.label) + '</option>'; }).join('') + '</select></div>' +
+        '<p class="alert ' + (ban.length ? 'warn' : 'info') + '">Dibuang, tidak dihantar: <b>' + esc(other.map(function (c) { return c.label; }).join(', ')) + '</b>.' + (ban.length ? ' KARIS tidak menerima ' + esc(ban.map(function (c) { return c.ban; }).filter(function (b, i, a) { return a.indexOf(b) === i; }).join(', ')) + '.' : '') + '</p>' : '') +
+        '<p id="sp-sum" role="status"></p><ul id="sp-l" class="sp-l"></ul>';
+      rows();
+      if ($('#sp-c')) $('#sp-c').onchange = function () { P.name = Number(this.value); build(); $('#sp-c').focus(); };
+      var ul = $('#sp-l'), at = function (e) { var li = e.target.closest('.sp-r'); return li ? Number(li.dataset.i) : -1; };
+      ul.onchange = function (e) {
+        var i = at(e); if (i < 0) return;
+        if (e.target.matches('[data-keep]')) L[i].keep = e.target.checked; else { L[i].n = stuNorm(e.target.value); L[i].edit = true; eval_(); }
+        // Kekalkan fokus: elemen yang difokus selepas suntingan dicari semula pada baris yang sama.
+        setTimeout(function () { var a = document.activeElement, li = a && a.closest && a.closest('.sp-r'), j = li ? li.dataset.i : null, tg = a && a.tagName + (a.type || ''); rows(); if (j !== null) { var f = $all('.sp-r[data-i="' + j + '"] input, .sp-r[data-i="' + j + '"] button', ul).filter(function (y) { return y.tagName + (y.type || '') === tg; })[0]; if (f) f.focus(); } }, 0);
+      };
+      ul.onclick = function (e) { if (!e.target.closest('[data-del]')) return; var i = at(e); L.splice(i, 1); eval_(); rows(); var f = $all('[data-del]', ul)[Math.min(i, L.length - 1)] || $('#sp-b'); if (f) f.focus(); };
+    };
+    $('#sp-x').onclick = closeModal; $('#sp-b').onclick = function () { showErrors(form, null); step(false); };
+    $('#sp-f').onchange = function () {
+      var f = this.files[0], inp = this; if (!f) return;
+      if (/\.xlsx?$/i.test(f.name) || f.size > 1024 * 1024) { inp.value = ''; return fail(f.size > 1024 * 1024 ? 'Saiz fail melebihi 1 MB.' : 'Fail Excel tidak boleh dibaca terus. Buka fail itu, salin senarai, kemudian tampal di atas.'); }
+      readText(f).then(function (t) { if ($('#sp-t')) { $('#sp-t').value = t; inp.value = ''; showErrors(form, null); $('#sp-n').click(); } });
+    };
+    $('#sp-n').onclick = function () {
+      P = stuParse($('#sp-t').value); showErrors(form, null);
+      if (!P.rows.length) return fail('Tampal sekurang-kurangnya satu nama.');
+      if (P.rows.length > 300) return fail('Senarai terlalu panjang. Tampal satu kelas sahaja.');
+      build(); step(true); var f = $('#sp-c') || $('#sp-l [aria-invalid]') || $('#sp-b'); f.focus();
+    };
+    onSubmit(form, function () {
+      if ($('#sp2').classList.contains('hidden')) return;
+      var names = picked().map(function (x) { return x.n; });
+      return call('student.import', { year: SM.d.year, classId: k.id, names: names }, { write: true }).then(function (r) { if (!r.ok) return showErrors(form, { ok: false, message: r.message }); smAfter(r.count + ' murid ditambah.', r.ids && r.ids.length === names.length ? function (a) { return a.concat(names.map(function (n, i) { return { id: r.ids[i], c: k.id, n: n, s: 'ACTIVE', v: 1 }; })); } : null); });
+    });
+  }
+  /** Naik tahun: hanya nama dan ID rawak dibawa; pemerhatian tidak disalin. */
+  function smPromote() {
+    var k = smCls(SM.cls), from = SM.d.year - 1, src = null, inYear = {};
+    SM.d.students.forEach(function (x) { inYear[x.id] = 1; });
+    openModal('<h2>Bawa murid dari ' + from + ' · ' + esc(k.label) + '</h2><form id="npf" novalidate><div class="form-alert hidden" role="alert"></div><div id="np-b"><p role="status">Memuatkan murid ' + from + '…</p></div><div class="modal-actions"><button type="button" class="btn" id="np-x">Batal</button><button type="submit" class="btn primary" id="np-s" disabled>Bawa murid</button></div></form>', true);
+    $('#np-x').onclick = closeModal;
+    var draw = function (cid) {
+      var c = src.classes.filter(function (x) { return x.id === cid; })[0], st = smSort(src.students.filter(function (x) { return x.c === cid && x.s === 'ACTIVE'; }));
+      $('#np-b').innerHTML = '<div class="field"><label for="np-c">Kelas ' + from + '</label><select id="np-c">' + src.classes.filter(function (x) { return src.students.some(function (y) { return y.c === x.id && y.s === 'ACTIVE'; }); }).map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === c.id ? ' selected' : '') + '>' + esc(x.label) + '</option>'; }).join('') + '</select></div>' +
+        '<p class="small muted">Hanya nama dibawa. Rekod ' + from + ' kekal dalam tahun itu.</p><p id="np-n" role="status"></p><ul class="sp-l">' + st.map(function (x) { return '<li class="sp-r"><label class="chk"><input type="checkbox" value="' + esc(x.id) + '"' + (inYear[x.id] ? ' disabled' : ' checked') + '> <span>' + esc(x.n) + (inYear[x.id] ? ' <span class="small muted">sudah ada dalam ' + SM.d.year + '</span>' : '') + '</span></label></li>'; }).join('') + '</ul>';
+      var cnt = function () { var n = $all('#np-b input:checked').length; $('#np-n').textContent = n + ' murid dipilih.'; $('#np-s').disabled = !n; };
+      $('#np-c').onchange = function () { draw(this.value); $('#np-c').focus(); }; $('#np-b ul').onchange = cnt; cnt();
+    };
+    call('student.list', { year: from }).then(function (r) {
+      if (!$('#np-b')) return;
+      var first = r.ok && r.students.filter(function (x) { return x.s === 'ACTIVE'; })[0];
+      if (!first) { $('#np-b').innerHTML = '<p>' + esc(r.ok ? 'Tiada murid aktif dalam rekod ' + from + '.' : r.message || 'Rekod ' + from + ' tidak tersedia.') + '</p>'; return; }
+      src = r; draw(first.c);
+    });
+    onSubmit($('#npf'), function (v, form) {
+      var ids = $all('#np-b input:checked').map(function (x) { return x.value; });
+      return call('student.promote', { fromYear: from, year: SM.d.year, classId: k.id, ids: ids }, { write: true }).then(function (r) { if (!r.ok) return showErrors(form, r); smAfter(r.count + ' murid dibawa ke ' + k.label + '.'); });
+    }); $('#np-s').disabled = true;
+  }
+
+  // ---------- Profil murid (asas; bahagian pemerhatian dibina dalam 9B dan 9C)
+  PAGES['profil-murid'] = function (m) { if (m && m.state === 'LOCKED') return PAGES.modul(m); SM.pm = m || SM.pm; SM.m = SM.m || m; smLoad(spRender); };
+  function spRender() {
+    var d = SM.d, x = d.students.filter(function (y) { return y.id === SM.id; })[0];
+    if (!d.ack) return smAck();
+    if (!x) {
+      var all = smSort(d.students.filter(function (y) { return y.s === 'ACTIVE'; }));
+      content('<div class="section"><h2>Pilih murid</h2>' + (all.length ? '<div class="toolbar"><label class="sm-f" for="pm-c"><span class="small muted">Kelas</span><select id="pm-c">' + smClsOpts(true).map(function (o) { return '<option value="' + esc(o.value) + '"' + (o.value === SM.cls ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') + '</select></label></div><div id="pm-l"></div>'
+        : '<p class="muted">Belum ada murid bagi ' + d.year + '.</p><button class="btn primary" data-go="senarai-murid">Senarai Murid</button>') + '</div>'); bindGo();
+      if (all.length) { var ls = function () { $('#pm-l').innerHTML = UI.table({ caption: 'Pilih murid', empty: 'Tiada murid aktif dalam kelas ini.', rows: all.filter(function (y) { return y.c === SM.cls; }), label: function (y) { return y.n; }, primary: function (y) { SM.id = y.id; spRender(); }, mob: function (y) { return { t: esc(y.n), s: [] }; }, cols: [{ label: 'Nama', html: function (y) { return esc(y.n); } }] }); }; ls(); $('#pm-c').onchange = function () { SM.cls = this.value; ls(); }; }
+      return;
+    }
+    var k = smCls(x.c), lock = function (t, s) { return '<div class="section sm-lock"><h2>' + icon('util-kunci') + ' ' + t + '</h2><p class="muted">' + s + '</p><p><span class="badge">Akan datang</span></p></div>'; };
+    content('<div class="section"><div class="toolbar"><h2 class="flex1">' + esc(x.n) + (x.s === 'ARCHIVED' ? ' <span class="badge">Diarkib</span>' : '') + '</h2><button class="btn sm" data-go="senarai-murid">Senarai Murid</button>' + UI.menu(smActs(x), x.n) + '</div>' +
+      '<dl class="kv"><dt>Kelas</dt><dd>' + esc(k ? k.label : '—') + '</dd><dt>Tahun</dt><dd>' + d.year + '</dd><dt>Dipadam pada</dt><dd>' + esc(d.purgeDate) + '</dd></dl></div>' +
+      lock('Sejarah pemerhatian', 'Pemerhatian mengikut elemen dan tarikh. Untuk pakej Premium.') + lock('Rumusan individu', 'Draf rumusan daripada rekod pemerhatian anda. Untuk pakej Premium.'));
+    bindGo();
+  }
+
+  // ---------- Cetakan murid: senarai kelas (A4 potret) dan senarai semak kosong bulanan (A4 landskap, PD-9-2)
+  function smCheckModal() {
+    var now = new Date(), y = SM.d.year, m = now.getFullYear() === y ? now.getMonth() + 1 : 1;
+    openModal('<h2>Senarai semak kosong</h2><p class="small muted">Nama murid × amalan bulan itu, untuk diisi dengan pen. Tiada tanda disimpan dalam KARIS.</p><form id="ssf" novalidate>' + field({ name: 'month', label: 'Bulan', type: 'select', value: m, options: MONTHS_MS.map(function (t, i) { return { value: i + 1, label: t + ' ' + y }; }) }) +
+      '<div class="modal-actions"><button type="button" class="btn" id="ss-x">Batal</button>' + (isPhone() ? '' : '<button type="button" class="btn" id="ss-p">Muat turun PDF</button>') + '<button type="submit" class="btn primary">Cetak</button></div></form>');
+    $('#ss-x').onclick = closeModal;
+    var run = function (pdf) { return smPrint('CHECK', Number($('#f-month').value), pdf, closeModal); };
+    if ($('#ss-p')) $('#ss-p').onclick = function () { var b = this; busy(b, true); run(true).then(function () { busy(b, false); }); };
+    onSubmit($('#ssf'), function () { return run(false); });
+  }
+  function smPrint(kind, month, pdf, before) {
+    var p = { year: SM.d.year, classId: SM.cls, kind: kind }; if (month) p.month = month;
+    if (!before) toast('Menyediakan cetakan…');
+    return call('student.print', p).then(function (r) {
+      if (!r.ok) return toast(r.message || 'Cetakan tidak dapat disediakan.');
+      if (before) before();
+      var root = $('#print-root'); if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
+      var chk = kind === 'CHECK', names = r.names.slice().sort(function (a, b) { return a.localeCompare(b, 'ms', { numeric: true }); }), sch = r.schoolName ? '<br>' + esc(r.schoolName) : '', ttl = (chk ? 'Senarai Semak Pemerhatian — ' + esc(r.monthName + ' ' + r.year) : 'Senarai Murid — ' + esc(r.className) + ' (' + r.year + ')');
+      var foot = '<div class="rb-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="12" height="12"> Dijana melalui KARIS pada ' + esc(r.generatedAt) + '</div>', meta = '<p class="rb-meta">' + esc(r.teacherName) + sch + '<br>Kelas: ' + esc(r.className) + ' · ' + esc(r.gradeLabel) + ' · ' + names.length + ' murid</p>', body;
+      if (!chk) body = '<table class="rb-t sm-pt"><thead><tr><th class="sm-no">Bil.</th><th>Nama</th><th class="sm-nt">Catatan</th></tr></thead><tbody>' + names.map(function (n, i) { return '<tr><td class="sm-no">' + (i + 1) + '</td><td>' + esc(n) + '</td><td></td></tr>'; }).join('') + '</tbody></table>';
+      else {
+        var c = r.practices.length ? r.practices : [1, 2, 3, 4].map(function (w) { return { week: w, text: '' }; });
+        body = '<p class="rb-note sm-key">Tanda: <b>✓</b> Diperhatikan &nbsp; <b>–</b> Belum diperhatikan &nbsp; <b>?</b> Tidak dapat ditentukan &nbsp; kosong = tiada rekod' + (r.practices.length ? '' : '. Tiada amalan dirancang bagi bulan ini; tulis amalan dalam pengepala lajur') + '</p>' +
+          '<table class="rb-t sm-pt sm-ck"><thead><tr><th class="sm-no">Bil.</th><th class="sm-nm">Nama</th>' + c.map(function (x) { return '<th>Minggu ' + x.week + '<br><span class="sm-am">' + (esc(x.text) || '&nbsp;<br>&nbsp;<br>&nbsp;') + '</span></th>'; }).join('') + '</tr></thead><tbody>' +
+          names.map(function (n, i) { return '<tr><td class="sm-no">' + (i + 1) + '</td><td>' + esc(n) + '</td>' + c.map(function () { return '<td></td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
+      }
+      root.innerHTML = '<div class="' + (chk ? 'sk-doc' : 'rb-doc') + '"><h1 class="rb-h">' + ttl + '</h1>' + meta + body + foot + '</div>';
+      return doPrint(chk ? 'sk' : 'rb', pdfName(chk ? ['SenaraiSemak', r.className, r.monthName, r.year] : ['SenaraiMurid', r.className, r.year]), pdf);
+    });
+  }
+
   // ---------- Pengurusan Kelas
   var KL = { d: null, id: '' };
   PAGES.kelas = function (m) { KL.m = m || KL.m; if (KL.local && KL.d) { KL.local = false; return klRender(); } klLoad(); };
@@ -2388,7 +2682,7 @@
   }
   function klRender() {
     var d = KL.d, ro = d.readOnly;
-    var head = '<div class="section noprint"><div class="toolbar"><span class="small muted">Kelas ' + d.year + ' · konteks kelas (tanpa senarai murid)</span>' +
+    var head = '<div class="section noprint"><div class="toolbar"><span class="small muted">Kelas ' + d.year + '</span>' +
       (ro ? '<span class="badge">Tahun lepas — baca sahaja</span>' : '') + '<span class="flex1"></span>' +
       (ro ? '' : '<button class="btn primary sm" id="kl-new">+ Kelas baharu</button>') + '</div></div>';
     if (!d.classes.length) {
