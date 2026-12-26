@@ -73,6 +73,14 @@
     if (!n || /[a-z]/.test(n)) return n; // hanya nama HURUF BESAR penuh ditukar
     return n.split(/(\s+)/).map(function (t) { return /^\s+$/.test(t) ? t : tword(t); }).join('');
   }
+  /** Singkatan nama sekolah bagi ucapan dashboard DI TELEFON sahaja. Turutan penting: awalan lebih panjang dahulu. Awalan lain tidak disingkatkan. */
+  var SCH_AB = [['SEKOLAH MENENGAH KEBANGSAAN AGAMA', 'SMKA'], ['SEKOLAH MENENGAH JENIS KEBANGSAAN', 'SMJK'], ['SEKOLAH MENENGAH KEBANGSAAN', 'SMK'],
+    ['SEKOLAH JENIS KEBANGSAAN (CINA)', 'SJK(C)'], ['SEKOLAH JENIS KEBANGSAAN (TAMIL)', 'SJK(T)'], ['SEKOLAH KEBANGSAAN', 'SK']];
+  function abbrSchool(n) {
+    n = String(n || '').replace(/\s+/g, ' ').trim(); var u = n.toUpperCase();
+    for (var i = 0; i < SCH_AB.length; i++) if (u.indexOf(SCH_AB[i][0] + ' ') === 0) return SCH_AB[i][1] + n.slice(SCH_AB[i][0].length);
+    return n;
+  }
   /** HTML nama sekolah: huruf biasa, maks 2 baris, nama asal dalam title. */
   function school(n, cls) { return n ? '<span class="clamp2 ' + (cls || '') + '" title="' + esc(n) + '">' + esc(titleSchool(n)) + '</span>' : '-'; }
 
@@ -200,6 +208,22 @@
     else go();
   }
 
+  // ------------------------------------------------------------ Label butang pendek di telefon (≤ 600 px; desktop tidak berubah)
+  var SHORT = { 'Setuju dan teruskan': 'Setuju', 'Simpan dan muktamadkan': 'Muktamadkan', 'Cipta versi baharu': 'Cipta', 'Ganti semua item': 'Ganti', 'Guna situasi ini': 'Guna', 'Simpan versi baharu': 'Simpan',
+    'Ya, log keluar semua': 'Log keluar', 'Ya, tetapkan semula': 'Tetapkan', 'Ya, batalkan kelulusan': 'Ya, batalkan', 'Tinggalkan halaman': 'Tinggalkan', 'Cetak versi tersimpan': 'Cetak', 'Buang perubahan': 'Buang',
+    'Tandakan Lengkap': 'Lengkap', 'Cetak (DRAF)': 'Cetak', 'Sahkan import': 'Import', 'Muat turun PDF': 'PDF', 'Rekod pembetulan ejaan': 'Ejaan', 'Cetak ringkasan bulan': 'Cetak', 'Salin masa baris pertama ke semua hari bersesi': 'Salin masa',
+    'Lihat pakej dan harga': 'Lihat harga', 'Baca Terma Perkhidmatan': 'Baca Terma' };
+  var NAR = window.matchMedia ? window.matchMedia('(max-width: 600px)') : { matches: false };
+  function label2(t) { return NAR.matches && SHORT[t] || t; }
+  function fitLabels(root) {
+    Array.prototype.forEach.call(root.querySelectorAll('.modal-actions .btn, .acts .btn, .dm-ctl .btn'), function (b) {
+      if (b.children.length || b.disabled && b.dataset.label) return;
+      var w = b.dataset.w || b.textContent; if (!SHORT[w]) return;
+      b.dataset.w = w; b.textContent = label2(w); if (!b.dataset.al && !b.getAttribute('aria-label')) { b.dataset.al = '1'; b.setAttribute('aria-label', w); }
+    });
+  }
+  if (NAR.addEventListener) NAR.addEventListener('change', function () { fitLabels(document); });
+
   // ------------------------------------------------------------ Dialog pengesahan seragam (menggantikan window.confirm)
   var dlgOpen = null;
   /** confirm({ title, body, ok, cancel, danger }) → Promise<boolean>. Escape/klik latar = Batal. Fokus terperangkap. */
@@ -212,7 +236,7 @@
         '<h2 id="uic-t">' + esc(o.title || 'Sahkan tindakan') + '</h2><p id="uic-b">' + esc(o.body || '') + '</p>' +
         '<div class="modal-actions"><button type="button" class="btn" data-no>' + esc(o.cancel || 'Batal') + '</button>' +
         '<button type="button" class="btn ' + (o.danger === false ? 'primary' : 'danger') + '" data-yes>' + esc(o.ok || 'Teruskan') + '</button></div></div>';
-      document.body.appendChild(root); dlgOpen = root;
+      document.body.appendChild(root); dlgOpen = root; fitLabels(root);
       var done = function (v) { root.remove(); dlgOpen = null; document.removeEventListener('keydown', key, true); if (prev && prev.focus && document.contains(prev)) prev.focus(); resolve(v); };
       var key = function (e) {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
@@ -266,6 +290,6 @@
   document.addEventListener('scroll', function (e) { if (menuEl && !(e.target.closest && e.target.closest('.rowmenu'))) closeMenu(false); }, true);
 
   window.KarisUI = Object.freeze({ esc: esc, date: date, dateTime: dateTime, parts: parts, MON: MON, STATUS: STATUS, label: label, badge: badge,
-    titleSchool: titleSchool, school: school, cell: cell, clamp: clamp, skeleton: skeleton, empty: empty, error: error,
+    titleSchool: titleSchool, abbrSchool: abbrSchool, label2: label2, fitLabels: fitLabels, school: school, cell: cell, clamp: clamp, skeleton: skeleton, empty: empty, error: error,
     table: table, menu: menu, confirm: confirm, filterBar: filterBar, pager: pager, closeMenu: closeMenu, isDialogOpen: function () { return !!dlgOpen; } });
 })();

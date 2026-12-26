@@ -62,7 +62,7 @@
    */
   function call(action, payload, opts) {
     opts = opts || {};
-    var req = { action: action, token: opts.token || null, payload: payload || {}, opId: undefined };
+    var req = { action: action, token: opts.token || null, payload: payload || {}, opId: undefined, cv: CFG.APP_VERSION }; // cv: versi klien (jawapan "notis perlu dipersetujui" hanya kepada klien yang boleh memaparkannya)
     var sig = opts.write ? action + '|' + (opts.token || '') + '|' + JSON.stringify(req.payload) : '';
     if (opts.write) req.opId = opIdFor(sig);
     if (PERF) req.perf = true;

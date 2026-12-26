@@ -5,10 +5,14 @@
  * - Hanya permintaan GET asal sendiri yang ada dalam SHELL dikendalikan; selebihnya terus ke rangkaian.
  * - Navigasi: rangkaian dahulu (versi terkini) selama maksimum 1 saat, kemudian index.html dalam cache (P2); tiada sambungan → cache;
  *   aplikasi kemudian memaparkan "Tiada sambungan internet".
+ * - Versi baharu: index.html merujuk fail dengan ?v=<versi>. Jika versi itu berbeza daripada cache ini, fail diambil daripada rangkaian (versi baharu
+ *   digunakan pada pembukaan pertama). Halaman yang sudah terbuka dimaklumkan ("karis-update") dan dimuat semula apabila selamat; halaman daripada
+ *   versi lama yang tidak mengenali mesej itu dimuat semula oleh service worker ini.
  * Tiada data guru atau murid disimpan dalam Cache Storage.
  */
 'use strict';
-var VERSION = 'karis-dev-10.0';
+var VERSION = 'karis-dev-10.1';
+var VER = VERSION.replace(/^karis-[a-z]+-/, '');
 var SHELL = [
   './',
   'index.html',
@@ -43,10 +47,26 @@ self.addEventListener('install', function (event) {
 });
 
 self.addEventListener('activate', function (event) {
+  var naik = false;
   event.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== VERSION; }).map(function (k) { return caches.delete(k); }));
-  }).then(function () { return self.clients.claim(); }));
+    var lama = keys.filter(function (k) { return k !== VERSION; }); naik = lama.some(function (k) { return k.indexOf('karis-') === 0; });
+    return Promise.all(lama.map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }).then(function () { if (naik) setTimeout(beritahu, 0); }));
 });
+/** Di LUAR waitUntil: sepanjang activate, semua permintaan halaman menunggu; menunggu navigate() di situ akan mengunci halaman dan service worker. */
+function beritahu() {
+  self.clients.matchAll({ type: 'window' }).then(function (cs) {
+    cs.forEach(function (c) { maklum(c).then(function (ok) { if (!ok && c.navigate) c.navigate(c.url).catch(function () { /* tab ditutup */ }); }); });
+  });
+}
+/** true = halaman itu mengenali mesej versi baharu dan akan memuat semula sendiri. */
+function maklum(c) {
+  return new Promise(function (ok) {
+    var ch = new MessageChannel(), t = setTimeout(function () { ok(false); }, 3000);
+    ch.port1.onmessage = function () { clearTimeout(t); ok(true); };
+    c.postMessage({ type: 'karis-update', v: VER }, [ch.port2]);
+  });
+}
 
 self.addEventListener('fetch', function (event) {
   var req = event.request;
@@ -63,5 +83,7 @@ self.addEventListener('fetch', function (event) {
   }
   var clean = url.origin + url.pathname;
   if (SHELL_URLS.indexOf(clean) < 0) return;               // hanya fail shell
+  var v = url.searchParams.get('v');
+  if (v && v !== VER) { event.respondWith(fetch(req).catch(function () { return caches.match(clean).then(function (h) { return h || Response.error(); }); })); return; }
   event.respondWith(caches.match(clean).then(function (hit) { return hit || fetch(req); }));
 });

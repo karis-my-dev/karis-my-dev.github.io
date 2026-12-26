@@ -58,7 +58,7 @@
     if (res && res.code === 'SESSION_EXPIRED' && S.token) { endSession('Sesi anda telah tamat. Sila log masuk semula.'); throw res; }
     takeBell(res);
     if (res && res.code === 'MUST_CHANGE_PASSWORD') { renderMustChange(); throw res; }
-    if (res && res.code === 'PRIVACY_REQUIRED') { privacyGate().then(function (ok) { if (ok) toast('Terima kasih. Sila ulang tindakan tadi.'); }); throw res; }
+    if (res && res.code === 'PRIVACY_REQUIRED') { var hold = privacyStop(write); if (write) throw res; return hold; }
     // Iterasi 3B: respons bacaan bagi halaman yang telah ditinggalkan tidak dipaparkan (elak kandungan halaman lain tertulis ganti).
     if (!write && seq !== S.pageSeq) return new Promise(function () {});
     // K50: ulangan yang dijawab dengan hasil ringkas (ID dan versi sahaja) → muat semula skrin daripada pelayan.
@@ -125,11 +125,14 @@
       var g = RC.gen, tok = S.token;
       return API.call(action, payload, { token: tok }).then(function (res) {
         e.busy = false; RC.reval--; syncInd();
-        if (!res || !res.ok) { if (res && res.code === 'SESSION_EXPIRED' && tok && tok === S.token) endSession('Sesi anda telah tamat. Sila log masuk semula.'); return; }
+        if (!res || !res.ok) { if (res && res.code === 'SESSION_EXPIRED' && tok && tok === S.token) endSession('Sesi anda telah tamat. Sila log masuk semula.'); else if (res && res.code === 'PRIVACY_REQUIRED' && tok === S.token) privacyStop(); return; }
         takeBell(res);
         if (g !== RC.gen || RC.tok !== S.token) return; // data basi tidak menimpa data baharu
         var changed = rcJson(res) !== e.json;
-        if (action === 'dashboard.load') { S.years = res.years; S.sub = res.dashboard && res.dashboard.subscription; subBar(); }
+        if (action === 'dashboard.load') {
+          var y0 = S.years && S.years.selected; S.years = res.years; S.sub = res.dashboard && res.dashboard.subscription; renderYear();
+          if (y0 !== res.years.selected) rcDrop(''); // tahun ditukar pada peranti lain
+        }
         rcPut(k, res);
         if (changed && seq === S.pageSeq && !pageBusy()) rerender();
       });
@@ -321,7 +324,7 @@
   var CP_SPEC = {
     me: { fullName: 1, role: 1 }, sub: CP_SUB,
     nav: [{ key: 1, group: 1, label: 1, icon: 1, route: 1, feature: 1, state: 1, lockLabel: 1 }],
-    years: { current: 1, selected: 1, options: [{ year: 1, current: 1, active: 1, readOnly: 1, note: 1 }] },
+    years: { current: 1, selected: 1, offer: 1, options: [{ year: 1, current: 1, active: 1, readOnly: 1, note: 1 }] },
     dash: {
       subscription: CP_SUB, payClosed: 1, profile: { fullName: 1, schoolName: 1, state: 1, schoolLevel: 1 },
       annualPlan: { locked: 1, year: 1, level: 1, total: 1, target: CP_EL, plans: [{ grade: 1, label: 1, status: 1, versionNo: 1, coverage: 1, byElement: CP_EL }] },
@@ -360,7 +363,7 @@
     var c = S.keep ? copyLoad(S.kid) : null;
     if (c) {
       S.me = c.me; S.nav = c.nav || []; S.years = c.years; S.sub = c.sub; S.dash = null; S.copy = { at: c.at, dash: c.dash };
-      renderShell(); go('dashboard', true);
+      renderShell(); go(updRoute('dashboard'), true);
     } else app.innerHTML = '<div class="boot">' + UI.skeleton(4) + '</div>';
     refreshSession();
   }
@@ -435,8 +438,6 @@
     if (!S.keep) return logout(true);
     if (hasStudents()) purgeStudents();
   }
-  function isIos() { return /iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1); }
-  function isApp() { return navigator.standalone === true || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); }
   var IOS_TIP = 'Pengguna iPhone dan iPad: pasang KARIS pada skrin utama (Safari → Kongsi → Tambah ke Skrin Utama), kemudian log masuk dalam aplikasi itu. Tanpa pemasangan, Safari memadam sesi selepas 7 hari KARIS tidak dibuka.';
 
   // ------------------------------------------------------------ Borang
@@ -528,7 +529,6 @@
       field({ name: 'password', label: 'Kata laluan', type: 'password', autocomplete: 'current-password', required: true }) +
       '<div class="field keep"><label class="chk" for="f-keep"><input type="checkbox" id="f-keep" name="keep" checked aria-describedby="f-keep-h"> <span>Kekal log masuk pada peranti ini</span></label><div class="hint" id="f-keep-h">Buang tanda jika komputer ini dikongsi.</div></div>' +
       '<button class="btn primary block" type="submit">Log masuk</button></form><div id="login-wait" class="hidden" role="status"></div>' +
-      (isIos() && !isApp() ? '<p class="small muted ios-tip">' + esc(IOS_TIP) + '</p>' : '') +
       '<div class="auth-links"><button class="linkbtn" id="go-forgot">Lupa kata laluan?</button><button class="linkbtn" id="go-register">Daftar akaun guru</button></div>' +
       '<div class="install' + (deferredInstall ? '' : ' hidden') + '" id="install-wrap"><button class="btn" id="install-btn">Pasang aplikasi KARIS</button></div>');
     bindInstall();
@@ -537,7 +537,7 @@
     $('#f-username').focus();
     onSubmit($('#login'), function (d, form) {
       // P2 (E-5): satu panggilan mengesahkan akaun DAN membawa dashboard. Borang disembunyikan semasa menunggu; ralat → borang kembali dengan nama pengguna.
-      var w = $('#login-wait'), lain = $all('.auth-links, .install, .ios-tip, .h-auth, .auth-card > .alert');
+      var w = $('#login-wait'), lain = $all('.auth-links, .install, .h-auth, .auth-card > .alert');
       var tunggu = function (on) { form.classList.toggle('hidden', on); w.classList.toggle('hidden', !on); w.innerHTML = on ? '<p class="wait-t"><b>Mengesahkan akaun…</b></p>' + UI.skeleton(3) + '<p class="small muted">Biasanya 10–20 saat.</p>' : ''; lain.forEach(function (x) { x.classList.toggle('wait-hide', on); }); };
       tunggu(true);
       return call('auth.login', { username: d.username, password: d.password, client: browserHint(), keep: d.keep === true }).then(function (res) {
@@ -692,15 +692,22 @@
     takeSession(res); S.dash = res.dashboard;
     rcTok(); if (res.dashboard && S.me.role === 'TEACHER') rcPut(rcKey('dashboard.load', {}), { ok: true, years: res.years, dashboard: res.dashboard });
     renderShell();
-    go(S.me.role === 'SUPER_ADMIN' ? 'sa-dashboard' : 'dashboard', true);
+    go(updRoute(S.me.role === 'SUPER_ADMIN' ? 'sa-dashboard' : 'dashboard'), true);
     setTimeout(preload, res.dashboard ? 300 : 1500); // E-1: Dashboard dahulu, kemudian pramuat skrin lain
   }
   /** K44: notis privasi berubah → guru mesti membaca dan bersetuju sebelum meneruskan. Pelayan menolak semua tindakan lain sehingga itu. */
   var pvOpen = null;
+  /** Jawapan "notis perlu dipersetujui" di mana-mana skrin → skrin persetujuan, kemudian skrin dimuatkan semula. Tiada kotak ralat; janji pemanggil tidak selesai.
+   *  Tulisan yang ditolak: isian pada skrin dikekalkan dan guru mengulang tindakan itu. */
+  function privacyStop(write) {
+    if (!pvOpen) privacyGate().then(function (ok) { if (!ok) return; rcDrop(''); if (write) return toast('Terima kasih. Sila ulang tindakan tadi.'); if (S.token && $('#content') && S.route) { S.dash = null; S.copy = null; rerender(); } });
+    return new Promise(function () {});
+  }
   function privacyGate(notice) {
     if (pvOpen) return pvOpen;
-    pvOpen = (notice ? Promise.resolve(notice) : call('public.privacy')).then(function (n) {
-      if (!n || !n.text) return false;
+    // API.call terus: notis tidak bergantung pada halaman semasa (jawapan bagi halaman yang ditinggalkan dibuang oleh checkRes).
+    pvOpen = (notice ? Promise.resolve(notice) : API.call('public.privacy')).then(function (n) {
+      if (!n || !n.text) { pvOpen = null; endSession('Notis Privasi KARIS perlu dipersetujui sebelum meneruskan. Sila log masuk semula.'); return false; }
       return new Promise(function (resolve) {
         var root = document.createElement('div'); root.className = 'modal-bg'; root.id = 'pv-gate';
         root.innerHTML = '<div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="pv-t"><h2 id="pv-t">Notis Privasi KARIS</h2>' +
@@ -710,7 +717,7 @@
           '<div class="field check mt12"><input type="checkbox" id="pv-ok"><label for="pv-ok">Saya telah membaca dan bersetuju dengan Notis Privasi KARIS.</label></div>' +
           '<div class="error" id="pv-err" role="alert"></div>' +
           '<div class="modal-actions"><button type="button" class="btn" id="pv-out">Log keluar</button><button type="button" class="btn primary" id="pv-go" disabled>Setuju dan teruskan</button></div></div>';
-        document.body.appendChild(root);
+        document.body.appendChild(root); UI.fitLabels(root);
         var q = function (s) { return root.querySelector(s); };
         var key = function (e) {
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return; } // wajib: tidak boleh ditutup tanpa keputusan
@@ -726,7 +733,7 @@
           var b = q('#pv-go'); b.disabled = true; b.textContent = 'Menyimpan…'; q('#pv-err').textContent = '';
           call('privacy.accept', { accepted: true, version: n.version }, { write: true }).then(function (r) {
             if (r.ok) return done(true);
-            b.disabled = false; b.textContent = 'Setuju dan teruskan'; q('#pv-err').textContent = r.message || 'Persetujuan tidak dapat disimpan. Cuba lagi.';
+            b.disabled = false; b.textContent = UI.label2('Setuju dan teruskan'); q('#pv-err').textContent = r.message || 'Persetujuan tidak dapat disimpan. Cuba lagi.';
           }).catch(function () { done(false); });
         };
         q('.privacy-box').focus();
@@ -850,7 +857,7 @@
     var ini = String(S.me.fullName || '?').replace(/\(.*?\)/g, '').trim().split(/\s+/).filter(function (w) { return /^[A-Za-z]/.test(w) && !/^(bin|binti|a\/l|a\/p)$/i.test(w); })
       .slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || 'K';
     return '<div class="ucard" data-tip="' + esc(S.me.fullName) + ' · ' + esc(line) + '"><span class="avatar" aria-hidden="true">' + esc(ini) + '</span>' +
-      '<span class="uinfo"><span class="uname">' + esc(S.me.fullName) + '</span><span class="usub">' + esc((S.me.username ? S.me.username + ' · ' : '') + line) + '</span></span></div>';
+      '<span class="uinfo"><span class="uname">' + esc(S.me.fullName) + '</span><span class="usub">' + esc(line) + '</span></span></div>';
   }
   // ------------------------------------------------------------ 10A: bar tamat pakej (Pelan Iterasi 10, 3.4). Pakej berbayar dan percubaan sama.
   function subBar() {
@@ -913,7 +920,7 @@
       if (r && r.ok) return takeBell(r);
       if (r && r.code === 'SESSION_EXPIRED') return endSession('Sesi anda telah tamat. Sila log masuk semula.');
       BELL.d.items.forEach(function (x) { if (ids.indexOf(x.id) >= 0) x.read = false; });
-      BELL.d.unread += n === undefined ? ids.length : n; bellDraw(); toast('Tanda dibaca tidak disimpan. Cuba lagi.');
+      BELL.d.unread += n === undefined ? ids.length : n; bellDraw(); if (!r || r.code !== 'PRIVACY_REQUIRED') toast('Tanda dibaca tidak disimpan. Cuba lagi.');
     });
   }
   document.addEventListener('pointerdown', function (e) { if ($('#bell-panel') && !e.target.closest('#bell-panel, #bell')) bellClose(); }, true);
@@ -1108,6 +1115,12 @@
     subBar();
     if (!bar) return;
     var y = S.years, opt = y ? y.options.filter(function (o) { return o.year === y.selected; })[0] : null;
+    if (y && y.offer && y.selected === y.current) { // 1 hingga 31 Disember: perancangan tahun hadapan
+      bar.innerHTML = '<span>Perancangan ' + esc(y.offer) + ' sudah boleh dimulakan.</span><button class="linkbtn" type="button" id="yearnext">Tukar ke ' + esc(y.offer) + '</button>';
+      bar.hidden = false;
+      $('#yearnext').onclick = function () { setYear(y.offer); };
+      return;
+    }
     if (!y || !y.current || y.selected === y.current) { bar.hidden = true; bar.innerHTML = ''; return; }
     bar.innerHTML = '<span>Anda melihat data <b>' + esc(y.selected) + '</b>' + (opt && opt.readOnly ? ' · Baca sahaja' : '') + '</span>' +
       '<button class="linkbtn" type="button" id="yearback">Tukar ke ' + esc(y.current) + '</button>';
@@ -1127,7 +1140,8 @@
     }
     return call('year.select', { year: y }, { write: true }).then(function (res) {
       if (!res.ok) { toast(res.message); return false; }
-      S.years.selected = y; RT.dirty = false; BF.dirty = false;
+      if (res.years) S.years = res.years; else S.years.selected = y;
+      RT.dirty = false; BF.dirty = false;
       toast('Tahun aktif: ' + y + (res.readOnly ? ' (baca sahaja)' : '') + '.');
       renderYear();
       var r = S.route;
@@ -1145,7 +1159,7 @@
     return '<div class="section" id="yearset"><h2>Tahun aktif</h2>' +
       '<p class="small muted">Menentukan data yang dipaparkan dalam Dashboard, Rancangan Tahunan, Pengurusan Kelas dan Borang Pelaksanaan Aktiviti. ' +
       'Pilihan: tahun semasa dan dua tahun lepas (baca sahaja)' + (S.years.options.some(function (o) { return o.year > S.years.current; }) ? ', serta tahun hadapan' : '') +
-      '. Tahun tanpa data tidak boleh dipilih. Setiap kali log masuk, tahun aktif kembali kepada tahun semasa.</p>' +
+      '. Tahun tanpa data tidak boleh dipilih. Pilihan anda disimpan pada akaun dan sama pada semua peranti. Pada 1 Januari, tahun aktif bertukar kepada tahun semasa.</p>' +
       '<div class="field yearfield"><label for="f-activeYear">Tahun aktif</label><select id="f-activeYear">' +
       S.years.options.map(function (o) {
         return '<option value="' + o.year + '"' + (o.year === S.years.selected ? ' selected' : '') + (o.active ? '' : ' disabled') + '>' +
@@ -1193,6 +1207,7 @@
     }
     if (S.route === 'rancangan-tahunan') RT.dirty = false;
     if (S.route === 'borang-isi') BF.dirty = false;
+    if (!initial && S.route && !CHILD[route] && updReload(route)) return; // versi baharu sedia: buka skrin ini dengan versi baharu
     S.route = route; S.pageSeq++;
     histSync(route);
     if (window.__KARIS_PERF__) window.__KARIS_PERF__.nav.push({ route: route, seq: S.pageSeq, t0: Date.now(), ready: null });
@@ -1214,7 +1229,7 @@
     return { m: m, fn: PAGES[key] || pageMissing };
   }
   function content(html) {
-    $('#content').innerHTML = html;
+    $('#content').innerHTML = html; UI.fitLabels($('#content'));
     var P = window.__KARIS_PERF__, n = P && P.nav[P.nav.length - 1];
     if (n && n.seq === S.pageSeq && !n.ready) n.ready = Date.now() - n.t0; // 5C: masa skrin boleh digunakan (DEV)
   }
@@ -1230,17 +1245,18 @@
       if (!salinan) copySave(d);
       var sub = d.subscription, p = d.profile, sl = SUB_LABEL[sub.status] || [sub.status, ''];
       var yr = S.years ? S.years.options.filter(function (o) { return o.year === S.years.selected; })[0] : null;
-      content((salinan ? '<p class="small muted cp-note" id="cp-note" role="status"></p>' : '') + '<section class="hero"><h1>Selamat datang, ' + esc(p.fullName) + '</h1><p>' + esc(p.schoolName) + (p.state ? ' · ' + esc(p.state) : '') +
-        ' · Tahun ' + esc(S.years ? S.years.selected : '') + (yr && yr.readOnly ? ' (baca sahaja)' : '') + '</p></section>' +
+      content((salinan ? '<p class="small muted cp-note" id="cp-note" role="status"></p>' : '') + '<section class="hero hero-t"><h1>Selamat datang, ' + esc(p.fullName) + '</h1><p class="dk">' + esc(p.schoolName) + (p.state ? ' · ' + esc(p.state) : '') +
+        ' · Tahun ' + esc(S.years ? S.years.selected : '') + (yr && yr.readOnly ? ' (baca sahaja)' : '') + '</p>' + // telefon: satu baris, nama sekolah disingkatkan (paparan sahaja)
+        '<p class="ph hero-1"><span class="h-sch" title="' + esc(p.schoolName) + '">' + esc(UI.abbrSchool(p.schoolName)) + '</span><span class="h-rest">' + (p.state ? '\u00a0· ' + esc(p.state) : '') + ' · ' + esc(S.years ? S.years.selected : '') + (yr && yr.readOnly ? ' (baca sahaja)' : '') + '</span></p></section>' +
         noticeCards(d.notices) +
         (d.payClosed && !/^(ACTIVE|EXPIRED)$/.test(sub.status) ? '<div class="alert info pkg-wait" role="status">' + esc(PKG_WAIT) + '</div>' : '') +
         roleTop(d.role) +
         '<div class="cards">' +
-        '<div class="card"><h3>' + icon('menu-pakej-langganan') + 'Langganan</h3><p><span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span> ' + esc(sub.packageName || '') + (sub.trial ? ' · Percubaan percuma' : '') + '</p>' +
-        (sub.endDate ? '<p class="small muted">Tamat: ' + fmtDate(sub.endDate) + '</p>' : '<p class="small muted">' + (d.payClosed ? 'Menunggu pengaktifan pakej oleh pentadbir.' : 'Pilih pakej untuk mula menggunakan semua fungsi.') + '</p>') +
+        '<div class="card">' + cardHead('menu-pakej-langganan', 'Langganan', '<span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span>') +
+        (sub.endDate ? '<p class="small">' + esc(sub.packageName || '') + (sub.trial ? ' (percubaan)' : '') + ' · tamat ' + fmtDate(sub.endDate) + '</p>' : '<p class="small muted">' + (d.payClosed ? 'Menunggu pengaktifan pakej oleh pentadbir.' : 'Pilih pakej untuk mula menggunakan semua fungsi.') + '</p>') +
         '<button class="btn sm" data-go="pakej">Lihat pakej</button></div>' +
-        '<div class="card"><h3>' + icon('menu-profil-guru') + 'Profil</h3><p class="small">Tahap: <b>' + (p.schoolLevel === 'SM' ? 'Sekolah Menengah' : 'Sekolah Rendah') + '</b></p>' +
-        '<button class="btn sm" data-go="profil">Kemas kini profil</button></div>' +
+        '<div class="card">' + cardHead('menu-profil-guru', 'Profil', p.schoolLevel === 'SM' ? 'Sekolah Menengah' : 'Sekolah Rendah') +
+        '<button class="btn sm" data-go="profil" aria-label="Kemas kini profil">Kemas kini</button></div>' +
         planCard(d.annualPlan) + formCards(d.forms) + shortcutCard(d.role) + '</div>' +
         (p.schoolVerification === 'UNVERIFIED' ? '<div class="alert info">Sekolah anda <b>belum disahkan</b> oleh Super Admin. Semua fungsi tetap boleh digunakan.</div>' : '') +
         '');
@@ -1277,14 +1293,20 @@
     });
   }
 
+  /** Peraturan kad dashboard: ikon dan tajuk di kiri; status, bilangan atau tarikh di kanan; isi; butang di bawah. right = HTML. */
+  function cardHead(ic, title, right, tag) {
+    tag = tag || 'h3'; return '<div class="c-hd"><' + tag + '>' + icon(ic) + '<span>' + esc(title) + '</span></' + tag + '>' + (right ? '<span class="c-r">' + right + '</span>' : '') + '</div>';
+  }
+  /** "Jum, 25 Dis" */
+  function dayShort(iso) { var d = new Date(iso + 'T00:00:00Z'); return isNaN(d) ? '' : ['Ahd', 'Isn', 'Sel', 'Rab', 'Kha', 'Jum', 'Sab'][d.getUTCDay()] + ', ' + d.getUTCDate() + ' ' + DM_MON[d.getUTCMonth()]; }
   /** Kad liputan Rancangan Tahunan (menggantikan kad "Modul"; Iterasi 2). */
   function planCard(a) {
-    var head = '<div class="card plancard"><h3>' + icon('menu-rpt') + 'Rancangan Tahunan ' + esc(a ? a.year : '') + '</h3>';
+    var head = '<div class="card plancard">' + cardHead('menu-rpt', 'Rancangan Tahunan', esc(a ? a.year : ''));
     if (!a || a.locked) return head + '<p class="small muted">Liputan amalan dipaparkan selepas langganan aktif.</p><button class="btn sm" data-go="pakej">Lihat pakej</button></div>';
     if (!a.plans.length) return head + '<p class="small muted">Belum ada Rancangan Tahunan. Rancangan adalah pilihan: Borang Pelaksanaan Aktiviti boleh diisi terus daripada katalog amalan.</p><button class="btn sm" data-go="rancangan-tahunan">Cipta rancangan</button></div>';
     return head + a.plans.map(function (x) {
       var b = x.byElement || {};
-      return '<div class="pc-row"><div class="pc-top"><b>' + esc(x.label) + '</b>' + UI.badge('plan', x.status) + ' <span class="small muted">v' + x.versionNo + '</span>' +
+      return '<div class="pc-row"><div class="pc-top"><b>' + esc(x.label) + '</b>' + UI.badge('plan', x.status) +
         '<span class="pc-n' + (x.coverage === a.total ? ' ok-t' : '') + '">' + x.coverage + '/' + a.total + '</span></div>' +
         '<div class="bar"><span class="bar-f" data-w="' + Math.round(x.coverage * 100 / a.total) + '"></span></div>' +
         '<div class="small muted">' + ['E1', 'E2', 'E3', 'E4'].map(function (e) { return e + ' ' + (b[e] || 0) + '/' + a.target[e]; }).join(' · ') + '</div></div>';
@@ -1321,12 +1343,13 @@
         '<div class="section"><h2>Tukar kata laluan</h2><p class="small muted">Selepas kata laluan ditukar, semua sesi ditamatkan dan anda perlu log masuk semula.</p>' + changePwForm() + '</div>' +
         '<div class="section" id="peranti"><h2>Sesi dan peranti</h2><p>' + (S.keep ? 'Peranti ini <b>kekal log masuk</b>. Sesi tamat jika KARIS tidak dibuka selama 30 hari, atau selepas 90 hari.' : 'Peranti ini <b>tidak</b> kekal log masuk. Sesi tamat selepas 60 minit tidak aktif.') + '</p>' +
         '<p class="small muted">Telefon hilang atau terlupa log keluar pada komputer lain? Tamatkan semua sesi akaun anda.</p><button class="btn" type="button" id="out-all">Log keluar semua peranti</button>' +
-        '<p class="small muted mt12">' + esc(IOS_TIP) + '</p></div>' +
+        '<p class="mt12"><button type="button" class="linkbtn" id="inst-help">Pasang KARIS</button></p></div>' +
         '<div class="section"><h2>Notis Privasi KARIS</h2><p class="small muted">' + (p.privacyVersion ? 'Anda telah bersetuju dengan Notis Privasi KARIS.' : 'Baca cara KARIS mengurus data anda.') + '</p>' +
         '<button class="btn sm" data-go="privasi">Baca Notis Privasi</button></div>');
       var version = p.version;
       bindGo();
       bindYearSetting();
+      $('#inst-help').onclick = installHelp;
       $('#out-all').onclick = function () {
         var b = this;
         UI.confirm({ title: 'Log keluar semua peranti?', body: 'Semua sesi akaun anda ditamatkan, termasuk pada peranti ini. Anda perlu log masuk semula.', ok: 'Ya, log keluar semua' }).then(function (ok) {
@@ -1412,7 +1435,7 @@
       content('<div class="section"><h2>Langganan semasa</h2><p><span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span> ' + esc(c.packageName) + (c.trial ? ' · Percubaan percuma' : '') +
         (c.endDate ? ' · ' + fmtDate(c.startDate) + ' hingga ' + fmtDate(c.endDate) : '') + '</p></div>' + apply +
         '<div class="section"><h2>Perbandingan pakej</h2><p class="small muted">Basic, Medium dan Premium: harga setahun dan fungsi setiap pakej.</p>' +
-        '<button class="btn" type="button" id="pkg-view">Lihat pakej dan harga</button>' + (r.paymentEnabled ? ' <button class="btn" type="button" id="terms-view">Baca Terma Perkhidmatan</button>' : '') + '</div>' +
+        '<div class="acts"><button class="btn" type="button" id="pkg-view">Lihat pakej dan harga</button>' + (r.paymentEnabled ? ' <button class="btn" type="button" id="terms-view">Baca Terma Perkhidmatan</button>' : '') + '</div></div>' +
         '<div class="section"><h2>Sejarah langganan</h2>' + UI.table({ caption: 'Sejarah langganan', empty: 'Tiada langganan.', rows: r.subscriptions, mob: function (s) { return { t: esc(s.packageName) + (s.trial ? ' (percubaan)' : ''), s: [esc(fmtDate(s.start)) + ' – ' + esc(fmtDate(s.end))], b: UI.badge('sub', subRowStatus(s, r.today)) }; }, cols: [
           { label: 'Pakej', w: 30, html: function (s) { return esc(s.packageName) + (s.trial ? ' <span class="small muted">(percubaan)</span>' : ''); } },
           { label: 'Tempoh', html: function (s) { return '<span class="nowrap">' + esc(fmtDate(s.start)) + '</span> – <span class="nowrap">' + esc(fmtDate(s.end)) + '</span>'; } },
@@ -1471,7 +1494,7 @@
       call('pay.cancel', { paymentId: p.id }, { write: true }).then(function (r) { if (!r.ok) toast(r.message || 'Permohonan tidak dapat dibatalkan.'); else toast('Permohonan dibatalkan.'); go(back); });
     });
   }
-  /** Amaun tepat dan tarikh dikira pelayan; terma dipaparkan jika belum dipersetujui atau telah berubah (nombor versi tidak dipaparkan). */
+  /** Amaun tepat dan tarikh dikira pelayan; terma dipaparkan pada permohonan pertama sahaja (tiada persetujuan semula; nombor versi tidak dipaparkan). */
   function applyModal(id, note) {
     return call('pay.quote', { packageId: id }).then(function (r) {
       if (!r.ok) return toast(r.message || 'Amaun tidak dapat dikira.');
@@ -1575,7 +1598,7 @@
       content('<section class="hero"><h1>Dashboard Super Admin</h1><p>' + (CFG.ENV === 'DEV' ? 'Persekitaran DEV · data rekaan sahaja' : 'Persekitaran ' + esc(CFG.ENV)) + '</p></section>' +
         (d.bankChangedAt ? '<div class="alert err" id="sa-bank" role="alert"><b>Butiran bank ditukar pada ' + esc(fmtTs(d.bankChangedAt)) + '.</b> Jika bukan anda, tukar kata laluan dan semak arahan pembayaran dalam Tetapan Sistem dengan segera.</div>' : '') + '<div class="cards">' +
         '<div class="card"><h3>' + icon('sa-pengurusan-akaun-guru') + 'Guru</h3><p class="kpi">' + d.teachers.total + '</p><p class="small muted">Aktif ' + (bs.ACTIVE || 0) + ' · Menunggu ' + (bs.PENDING || 0) + ' · Nyahaktif ' + (bs.DEACTIVATED || 0) + ' · Digantung ' + (bs.SUSPENDED || 0) + '</p></div>' +
-        '<div class="card"><h3>' + icon('sa-pengesahan-pembayaran') + 'Pembayaran menunggu</h3><p class="kpi">' + d.pendingPayments + '</p><button class="btn sm" data-go="sa-pembayaran">Semak</button></div>' +
+        '<div class="card"><h3>' + icon('sa-pengesahan-pembayaran') + 'Pembayaran menunggu</h3><p class="kpi">' + d.pendingPayments + '</p><div><button class="btn sm" data-go="sa-pembayaran">Semak</button></div></div>' +
         '<div class="card"><h3>' + icon('sa-pengurusan-langganan') + 'Langganan aktif</h3><p class="kpi">' + d.activeSubs + '</p><p class="small muted">' + d.expiringSoon + ' tamat dalam 30 hari</p></div>' +
         '<div class="card"><h3>' + icon('util-kunci') + 'Akaun dikunci sekarang</h3><p class="kpi">' + d.lockedNow + '</p><p class="small muted">5 cubaan gagal → 15 minit</p></div>' +
         '</div><div class="section"><h2>Status sistem</h2><p class="small">Baris CORE: TEACHER ' + d.coreRows.TEACHER + ', PAYMENT ' + d.coreRows.PAYMENT + ', SUBSCRIPTION ' + d.coreRows.SUBSCRIPTION + '.<br>' + esc(d.capacityNote) + '</p></div>' +
@@ -1868,7 +1891,7 @@
         call('admin.teachers', { q: $('#msg-q').value.trim(), page: 1 }).then(function (x) {
           if (!document.contains(box)) return;
           var L = x.ok ? x.rows.filter(function (t) { return t.status === 'ACTIVE'; }).slice(0, 8) : [];
-          box.innerHTML = L.length ? L.map(function (t, i) { return '<button type="button" class="btn sm msg-t" data-i="' + i + '">' + esc(t.fullName) + ' · ' + esc(t.username) + '</button>'; }).join('') : '<p class="small muted">' + (x.ok ? 'Tiada guru aktif dijumpai.' : esc(x.message || 'Ralat.')) + '</p>';
+          box.innerHTML = L.length ? L.map(function (t, i) { return '<button type="button" class="btn sm msg-t" data-i="' + i + '">' + esc(t.fullName) + (t.school ? ' · ' + esc(t.school) : '') + '</button>'; }).join('') : '<p class="small muted">' + (x.ok ? 'Tiada guru aktif dijumpai.' : esc(x.message || 'Ralat.')) + '</p>';
           $all('.msg-t', box).forEach(function (b) { b.onclick = function () { var t = L[+b.dataset.i]; MSG.to = { id: t.id, name: t.fullName }; box.innerHTML = ''; pick(); }; });
         });
       };
@@ -1993,14 +2016,15 @@
   // ---------- 10A: pelancaran berbayar. Setiap perubahan: Ya/Batal dan AUDIT; arahan bank dan e-mel sokongan memerlukan kata laluan + kod e-mel.
   function launchHtml(r) {
     if (!r.launch) return ''; // pelayan versi lama semasa pelepasan
-    var L = r.launch, sw = function (id, on, title, desc) {
-      return '<form id="' + id + '" class="setting-row" novalidate><div><div class="form-alert hidden" role="alert"></div><b>' + title + '</b> <span class="badge ' + (on ? 'ok' : 'warn') + '">' + (on ? 'Dibuka' : 'Ditutup') + '</span><div class="small muted">' + desc + '</div></div><div><button class="btn' + (on ? '' : ' primary') + '" type="submit">' + (on ? 'Tutup' : 'Buka') + '</button></div></form>';
+    var L = r.launch, sw = function (id, on, title, desc, w) {
+      return '<form id="' + id + '" class="setting-row" novalidate><div><div class="form-alert hidden" role="alert"></div><b>' + title + '</b> <span class="badge ' + (on ? 'ok' : 'warn') + '">' + (on ? (w ? w[0] : 'Dibuka') : w ? w[1] : 'Ditutup') + '</span><div class="small muted">' + desc + '</div></div><div><button class="btn' + (on ? '' : ' primary') + '" type="submit">' + (on ? (w ? 'Tukar kepada Tidak' : 'Tutup') : w ? 'Tukar kepada Ya' : 'Buka') + '</button></div></form>';
     };
     var tx = function (id, lab, val, type, hint, ex) { return '<form id="' + id + '" class="setting-row" novalidate><div><div class="form-alert hidden" role="alert"></div><div class="field"><label for="v-' + id + '">' + lab + '</label><input id="v-' + id + '" type="' + type + '" value="' + esc(val) + '" autocomplete="off"' + (ex || '') + '><div class="hint">' + hint + '</div></div></div><div><button class="btn" type="submit">Simpan</button></div></form>'; };
     return '<div class="section" id="launch"><h2>Pelancaran berbayar</h2>' + (L.bankChangedAt ? '<div class="alert warn">Butiran bank ditukar pada ' + esc(fmtTs(L.bankChangedAt)) + '.</div>' : '') +
       sw('lf-pay', L.payment, 'Pembayaran', 'Apabila dibuka, guru boleh memohon pakej dan menghantar bukti. Arahan pembayaran dan e-mel sokongan mesti lengkap dahulu.') +
       sw('lf-trial', L.trial, 'Percubaan percuma', 'Pakej Basic bagi akaun baharu sahaja. Hanya boleh dibuka semasa pembayaran dibuka; menutup pembayaran turut menutup percubaan.') +
       tx('lf-days', 'Tempoh percubaan (hari)', L.trialDays, 'number', '1 hingga 30. Hanya terpakai kepada pendaftaran selepas perubahan.', ' min="1" max="30" step="1"') +
+      (L.saMail === undefined ? '' : '<h3 class="h-sub">Makluman e-mel</h3>' + sw('lf-samail', L.saMail, 'E-mel pendaftaran dan bukti bayaran', 'E-mel ringkas kepada Super Admin apabila ada pendaftaran baharu atau bukti bayaran menunggu semakan. Bilangan sahaja, tanpa nama. Maksimum satu e-mel setiap 15 minit.', ['Ya', 'Tidak'])) +
       '<h3 class="h-sub">Pakej yang dijual</h3>' + (r.packages || []).filter(function (p) { return p.sellable; }).map(function (p) { return sw('lf-sale-' + p.id, p.onSale, esc(p.name), 'Apabila ditutup, harga dipaparkan sebagai "—" dan guru tidak boleh memohon pakej ini.'); }).join('') +
       '<h3 class="h-sub">Sokongan</h3>' + tx('lf-mail', 'E-mel sokongan', L.supportEmail, 'email', 'Dipaparkan kepada guru. Memerlukan kata laluan dan kod e-mel.', ' maxlength="120"') + tx('lf-time', 'Masa jawapan', L.supportTime, 'text', 'Contoh: 1 hingga 2 hari bekerja.', ' maxlength="80"') +
       '<h3 class="h-sub">Arahan pembayaran</h3><form id="lf-ins" novalidate><div class="form-alert hidden" role="alert"></div><div class="field"><label for="v-lf-ins">Butiran bank dan arahan</label><textarea id="v-lf-ins" rows="9" maxlength="3000">' + esc(L.instructions) + '</textarea>' +
@@ -2023,6 +2047,7 @@
     var on = function (id, fn) { var f = $(id); if (f) onSubmit(f, function () { return fn(($('input,textarea', f) || {}).value); }); };
     on('#lf-pay', function () { return save('#lf-pay', 'PAYMENT_ENABLED', !L.payment, L.payment ? { title: 'Tutup pembayaran?', body: 'Tutup pembayaran? Guru tidak lagi boleh memohon pakej atau menghantar bukti.' + (L.trial ? ' Percubaan percuma turut ditutup.' : ''), ok: 'Ya, tutup' } : { title: 'Buka pembayaran?', body: 'Buka pembayaran? Semua guru boleh memohon pakej yang dijual serta-merta.', ok: 'Ya, buka' }, 'Tetapan pembayaran disimpan.'); });
     on('#lf-trial', function () { return save('#lf-trial', 'TRIAL_ENABLED', !L.trial, L.trial ? { title: 'Tutup percubaan percuma?', body: 'Tutup percubaan percuma? Pendaftaran baharu tidak lagi menerima percubaan. Percubaan yang sedang berjalan tidak berubah.', ok: 'Ya, tutup' } : { title: 'Buka percubaan percuma?', body: 'Buka percubaan percuma ' + L.trialDays + ' hari bagi setiap pendaftaran baharu?', ok: 'Ya, buka' }, 'Tetapan percubaan disimpan.'); });
+    on('#lf-samail', function () { return save('#lf-samail', 'SA_NOTIFY_EMAIL', !L.saMail, L.saMail ? { title: 'Hentikan makluman e-mel?', body: 'Hentikan e-mel pendaftaran baharu dan bukti bayaran? Anda perlu menyemak Dashboard sendiri.', ok: 'Ya, hentikan' } : { title: 'Hantar makluman e-mel?', body: 'Hantar e-mel kepada Super Admin apabila ada pendaftaran baharu atau bukti bayaran menunggu semakan? Maksimum satu e-mel setiap 15 minit.', ok: 'Ya, hantar', danger: false }, 'Tetapan makluman e-mel disimpan.'); });
     on('#lf-days', function (v) { return save('#lf-days', 'TRIAL_DAYS', v, { title: 'Tukar tempoh percubaan?', body: 'Tukar tempoh percubaan daripada ' + L.trialDays + ' kepada ' + v + ' hari? Hanya terpakai kepada pendaftaran selepas ini.', ok: 'Ya, tukar', danger: false }, 'Tempoh percubaan disimpan.'); });
     r.packages.forEach(function (p) {
       on('#lf-sale-' + p.id, function () {
@@ -2043,6 +2068,17 @@
       content('<div class="section"><h2>Notis Privasi KARIS</h2>' +
         (r.label ? '<p><span class="badge warn">' + esc(r.label) + '</span></p>' : '') +
         '<div class="notice pre nomax">' + esc(r.text) + '</div><div class="actions mt12"><button class="btn sm" data-go="profil">Kembali ke Profil</button></div></div>');
+      bindGo();
+    });
+  };
+
+  /** Terma Perkhidmatan (pautan loceng "Terma Perkhidmatan dikemas kini"). */
+  PAGES.terma = function () {
+    $('#pagetitle').textContent = 'Terma Perkhidmatan';
+    call('pay.terms').then(function (r) {
+      if (!r.ok) return errorBox(r);
+      content('<div class="section"><h2>Terma Perkhidmatan</h2>' + (r.label ? '<p><span class="badge warn">' + esc(r.label) + '</span></p>' : '') +
+        '<div class="notice pre nomax">' + esc(r.text) + '</div><div class="pb mt12"><button class="btn sm" data-go="pakej">Pakej Langganan</button></div></div>');
       bindGo();
     });
   };
@@ -2129,8 +2165,15 @@
   // CFG.HELP = false → menu kekal "Akan datang" (PD-10-23: terbit selepas Lampiran B disahkan penasihat).
   var helpReady = null;
   function helpLoad() {
-    if (!helpReady) helpReady = new Promise(function (ok, no) { var s = document.createElement('script'); s.src = 'js/bantuan.js'; s.onload = ok; s.onerror = function () { s.remove(); no(new Error('muat bantuan')); }; document.head.appendChild(s); }).catch(function (e) { helpReady = null; throw e; });
+    if (!helpReady) helpReady = new Promise(function (ok, no) { var s = document.createElement('script'); s.src = 'js/bantuan.js?v=' + CFG.APP_VERSION; s.onload = ok; s.onerror = function () { s.remove(); no(new Error('muat bantuan')); }; document.head.appendChild(s); }).catch(function (e) { helpReady = null; throw e; });
     return helpReady;
+  }
+  /** Pautan "Pasang KARIS" (Profil Guru) → Bantuan, Seksyen 6 terbuka. Sebelum Bantuan diterbitkan: teks yang sama dalam pop-up. */
+  var helpOpen = '';
+  function installHelp() {
+    if (CFG.HELP) { helpOpen = 'pasang'; return go('bantuan'); }
+    openModal('<h2>Pasang KARIS</h2><p>Jika pelayar anda menyokongnya, tekan <b>Pasang aplikasi</b> dalam menu KARIS.</p><p>' + esc(IOS_TIP) + '</p><div class="modal-actions"><button type="button" class="btn" id="mclose">Tutup</button></div>');
+    $('#mclose').onclick = closeModal;
   }
   PAGES.bantuan = function () {
     $('#pagetitle').textContent = 'Bantuan';
@@ -2140,6 +2183,10 @@
       content('<div class="section"><h2>Bantuan</h2><p>Pilih topik di bawah. Jika anda tidak menemui jawapan, lihat <b>Hubungi kami</b>.</p><input type="search" id="hq" aria-label="Cari dalam Bantuan" placeholder="Cari dalam Bantuan" autocomplete="off"></div>' +
         '<div id="help">' + KarisBantuan.html(r, esc) + '</div><p class="section muted hidden" id="h-none">Tiada topik sepadan. Cuba perkataan lain atau lihat Hubungi kami.</p>');
       $all('[data-help-go]').forEach(function (b) { b.onclick = function () { go(b.dataset.helpGo); }; });
+      if (helpOpen) { // Seksyen "Memasang KARIS…" dikenal pasti melalui tajuknya
+        var hd = $all('#help details').filter(function (d) { return $('summary', d).textContent.toLowerCase().indexOf(helpOpen) >= 0; })[0]; helpOpen = '';
+        if (hd) { hd.open = true; hd.scrollIntoView({ block: 'start' }); $('summary', hd).focus({ preventScroll: true }); }
+      }
       $('#hq').oninput = function () {
         var q = this.value.trim().toLowerCase(), n = 0;
         $all('#help details').forEach(function (d) { var hit = !q || d.textContent.toLowerCase().indexOf(q) >= 0; d.classList.toggle('hidden', !hit); d.open = !!q && hit; if (hit) n++; });
@@ -2352,28 +2399,28 @@
   }
   function rtTakwimHtml() {
     var tk = RT.d.takwim, p = RT.d.plan; if (!tk) return '';
-    var head = tk.confirmed ? 'Takwim ' + RT.d.year + ' disahkan (versi ' + tk.versionNo + ') · <b>Kumpulan ' + esc(tk.group) + '</b>' + (tk.groupConfirmed ? '.' : ' (belum disahkan).')
+    var head = tk.confirmed ? 'Takwim ' + RT.d.year + ' disahkan · <b>Kumpulan ' + esc(tk.group) + '</b>' + (tk.groupConfirmed ? '.' : ' (belum disahkan).')
       : '<b>Takwim ' + RT.d.year + ' belum disahkan.</b> Susunan asas: Januari M1 hingga November M2; November M3–M4 minggu simpanan; Disember kosong. Tarikh minggu dipaparkan selepas takwim disahkan.';
     var res = tk.reserve && tk.reserve.length ? ' Minggu simpanan (tidak dicetak): ' + tk.reserve.map(function (x) { return esc(RT.d.months[x.month - 1]) + ' M' + x.week + ' (' + esc(ddmm(x.from)) + '–' + esc(ddmm(x.to)) + ')'; }).join(', ') + '.' : '';
     var can = !RT.d.readOnly && !RT.d.expired && p && RT.d.isLatest && rtEditable(); // 6B-b: hanya dalam mod ubah suai
-    return '<div class="section noprint rt-takwim' + (tk.confirmed ? '' : ' warnbox') + '"><p class="small">' + head + res + '</p><div class="toolbar">' +
-      (!RT.d.readOnly && !RT.d.expired ? '<button class="btn sm" type="button" id="rt-grp">' + (tk.groupConfirmed ? 'Tukar kumpulan' : 'Sahkan kumpulan') + '</button>' : '') +
-      (can && tk.reflow ? '<button class="btn sm" type="button" id="rt-reflow">Susun semula ikut takwim</button>' : '') +
-      (can ? '<button class="btn sm" type="button" id="rt-reset">Set semula ke susunan modul</button>' : '') + '</div></div>';
+    return '<div class="section noprint rt-takwim' + (tk.confirmed ? '' : ' warnbox') + '"><p class="small">' + head + res + '</p><div class="toolbar">' + acts('', [
+      !RT.d.readOnly && !RT.d.expired ? { id: 'rt-grp', label: tk.groupConfirmed ? 'Tukar kumpulan' : 'Sahkan kumpulan' } : null,
+      can && tk.reflow ? { id: 'rt-reflow', label: 'Susun semula ikut takwim', rare: true } : null,
+      can ? { id: 'rt-reset', label: 'Set semula ke susunan modul', rare: true } : null]) + '</div></div>';
   }
   function ddmm(iso) { var x = String(iso || '').split('-'); return x.length === 3 ? x[2] + '.' + x[1] : ''; }
   function rtResetModal(mode) {
     var d = RT.d, p = d.plan, reflow = mode === 'REFLOW';
     openModal('<h2>' + (reflow ? 'Susun semula ikut takwim' : 'Set semula ke susunan modul') + '</h2>' +
       '<p>Satu <b>versi baharu (Draf)</b> rancangan ' + esc(d.gradeLabel) + ' ' + d.year + ' akan dicipta dengan 42 amalan mengikut susunan modul' + (reflow || d.takwim.confirmed ? ' pada minggu persekolahan takwim ' + d.year : ' (susunan asas)') + '. ' +
-      'Versi ' + p.versionNo + ' kekal sebagai <b>Diganti</b> dan boleh dibuka semula. Anggaran RM dan susunan sendiri tidak dibawa ke versi baharu.</p>' +
+      'Versi semasa kekal sebagai <b>Diganti</b> dan boleh dibuka semula. Anggaran RM dan susunan sendiri tidak dibawa ke versi baharu.</p>' +
       '<div class="modal-actions"><button class="btn" id="mclose">Batal</button><button class="btn primary" id="mok">Cipta versi baharu</button></div>');
     $('#mclose').onclick = closeModal;
     $('#mok').onclick = function () {
       var b = $('#mok'); busy(b, true);
       call('plan.resetDefault', { year: d.year, planId: p.id, baseVersion: p.version, mode: mode }, { write: true }).then(function (r) {
         closeModal(); if (!r.ok) return toast(r.message || 'Ralat.');
-        toast('Versi ' + r.versionNo + ' (Draf) dicipta.'); RT.dirty = false; rtLoad({ grade: d.grade, noAuto: true });
+        toast('Rancangan baharu (Draf) dicipta.'); RT.dirty = false; rtLoad({ grade: d.grade, noAuto: true });
       });
     };
   }
@@ -2384,7 +2431,18 @@
     return { placed: placed, by: by, n: n, total: RT.d.catalog.practices.length, missing: missing };
   }
   var PST = UI.STATUS.plan;
-  var PSRC = { OWN: 'Sendiri', COPY_PREVIOUS_YEAR: 'Salinan', IMPORT_FILE: 'Import', DEFAULT_MODULE: 'Lalai (susunan modul)' };
+  var PSRC = { OWN: 'Sendiri', COPY_PREVIOUS_YEAR: 'Salinan', IMPORT_FILE: 'Import', DEFAULT_MODULE: 'Lalai mengikut susunan modul' };
+  /** Pilihan versi: status dan tarikh (tiada nombor versi). Dua label yang sama dibezakan dengan masa. */
+  function rtVerLabel(v, all) {
+    var at = function (x) { return (x.status === 'DRAFT' ? '' : x.finalisedAt) || x.updatedAt; }, lab = function (x, f) { return (PST[x.status] || [x.status])[0] + (at(x) ? ' · ' + f(at(x)) : ''); };
+    var a = lab(v, fmtDate); return all.filter(function (x) { return lab(x, fmtDate) === a; }).length > 1 ? lab(v, fmtTs) : a;
+  }
+  /** Asal rancangan. Rujukan tersimpan ("TAKWIM v1 B", "Salinan rancangan 2026, versi 2") mengandungi nombor dalaman yang tidak dipaparkan. */
+  function rtSource(p) {
+    var s = PSRC[p.source] || p.source, r = String(p.sourceRef || ''), g = /^TAKWIM v\d+ ([AB])$/.exec(r);
+    if (p.source === 'DEFAULT_MODULE') return s + (g ? ' · Kumpulan ' + g[1] : '');
+    r = r.replace(/, versi \d+$/, ''); return !r ? s : /^Salinan/.test(r) ? r : s + ': ' + r;
+  }
   // 6B-b (tambahan pemilik A): mod paparan (lalai) / mod ubah suai. Panel kiri, Letak, × dan medan suntingan hanya dalam mod ubah suai.
   function rtCanEdit() { return !!(RT.d && RT.d.editable && !RT.d.expired); }
   /** 10A: pakej tamat — lihat, cetak dan padam sahaja. Pelayan menolak tambah/sunting; lencana ini menerangkan sebabnya. */
@@ -2396,22 +2454,22 @@
     var st = p ? (PST[p.status] || [p.status, '']) : null;
     content('<div class="section rt-head noprint"><div class="toolbar">' +
       '<select id="rt-grade" aria-label="Tahun/tingkatan">' + d.grades.map(function (g) {
-        return '<option value="' + g.grade + '"' + (g.grade === d.grade ? ' selected' : '') + '>' + esc(g.label) + (g.plan ? ' — ' + (PST[g.plan.status] || [''])[0] + ' v' + g.plan.versionNo + ' · ' + g.plan.coverage + '/42' : ' — belum ada') + '</option>';
+        return '<option value="' + g.grade + '"' + (g.grade === d.grade ? ' selected' : '') + '>' + esc(g.label) + (g.plan ? ' — ' + (PST[g.plan.status] || [''])[0] + ' · ' + g.plan.coverage + '/42' : ' — belum ada') + '</option>';
       }).join('') + '</select>' +
       (d.versions.length ? '<select id="rt-ver" aria-label="Versi">' + d.versions.map(function (v) {
-        return '<option value="' + esc(v.id) + '"' + (p && v.id === p.id ? ' selected' : '') + '>Versi ' + v.versionNo + ' · ' + (PST[v.status] || [v.status])[0] + '</option>';
+        return '<option value="' + esc(v.id) + '"' + (p && v.id === p.id ? ' selected' : '') + '>' + esc(rtVerLabel(v, d.versions)) + '</option>';
       }).join('') + '</select>' : '') +
       (st ? '<span class="badge ' + st[1] + '">' + st[0] + '</span>' : '') + ro +
-      (p ? '<span class="small muted">' + esc(PSRC[p.source] || p.source) + (p.sourceRef ? ': ' + esc(p.sourceRef) : '') + (p.importFileName ? ': ' + esc(p.importFileName) : '') + '</span>' : '') +
+      (p ? '<span class="small muted">' + esc(rtSource(p)) + (p.importFileName ? ': ' + esc(p.importFileName) : '') + '</span>' : '') +
       '<span class="flex1"></span><span id="rt-dirty" class="badge warn hidden">Perubahan belum disimpan</span></div>' +
       '<div class="toolbar rt-actions">' +
-      (rtCanEdit() && !ed ? '<button class="btn primary sm" id="rt-mod">Ubah suai rancangan</button><button class="btn sm" id="rt-final">Muktamadkan</button>' : '') +
-      (ed ? '<button class="btn primary sm" id="rt-save">Simpan</button><button class="btn sm" id="rt-done">Selesai</button><button class="btn sm" id="rt-final">Muktamadkan</button>' : '') +
-      (!no && p && p.status === 'FINAL' && d.isLatest ? '<button class="btn sm" id="rt-newver">Buka semula untuk suntingan</button>' : '') +
-      (!no && !p ? '<button class="btn primary sm" id="rt-create">Mula rancangan ' + esc(d.gradeLabel) + ' ' + d.year + '</button>' : '') +
-      (!no && d.previous && (!p || ed) ? '<button class="btn sm" id="rt-copy">Salin rancangan ' + d.previous.year + '</button>' : '') +
-      (!no && (!p || ed || (p.status === 'FINAL' && d.isLatest)) ? '<button class="btn sm" id="rt-import">Import CSV</button>' : '') +
-      (p && d.canExport ? '<button class="btn sm" id="rt-csv">Eksport CSV</button><button class="btn sm" id="rt-print">Cetak</button>' + (isPhone() ? '' : '<button class="btn sm" id="rt-pdf">Muat turun PDF</button>') : '') +
+      acts(ed ? '<button class="btn primary sm" id="rt-save">Simpan</button>' : rtCanEdit() ? '<button class="btn primary sm" id="rt-mod">Ubah suai rancangan</button>'
+        : !no && p && p.status === 'FINAL' && d.isLatest ? '<button class="btn sm full" id="rt-newver">Buka semula untuk suntingan</button>' : !no && !p ? '<button class="btn primary sm" id="rt-create">Mula rancangan ' + esc(d.gradeLabel) + ' ' + d.year + '</button>' : '', [
+        ed ? { id: 'rt-done', label: 'Selesai' } : null, rtCanEdit() ? { id: 'rt-final', label: 'Muktamadkan' } : null,
+        !no && d.previous && (!p || ed) ? { id: 'rt-copy', label: 'Salin rancangan ' + d.previous.year, rare: !!p } : null,
+        !no && (!p || ed || (p.status === 'FINAL' && d.isLatest)) ? { id: 'rt-import', label: 'Import CSV', rare: !!p } : null,
+        p && d.canExport ? { id: 'rt-csv', label: 'Eksport CSV', rare: true } : null, p && d.canExport ? { id: 'rt-print', label: 'Cetak', rare: ed } : null,
+        p && d.canExport && !isPhone() ? { id: 'rt-pdf', label: 'Muat turun PDF', rare: true } : null]) +
       '<label class="toggle"><input type="checkbox" id="rt-codes"' + (RT.codes ? ' checked' : '') + '> Papar kod amalan</label>' +
       '</div></div>' +
       rtDraftNote() + rtTakwimHtml() +
@@ -2556,7 +2614,7 @@
     var fi = $('#rt-final'); if (fi) fi.onclick = rtFinalize;
     var nv = $('#rt-newver'); if (nv) nv.onclick = function () {
       busy(nv, true); call('plan.newVersion', { year: d.year, planId: p.id, baseVersion: p.version }, { write: true }).then(function (r) {
-        busy(nv, false); if (!r.ok) return toast(r.message || 'Ralat.'); toast('Rancangan dibuka semula sebagai draf (versi ' + r.versionNo + ').'); rtLoad({ grade: d.grade });
+        busy(nv, false); if (!r.ok) return toast(r.message || 'Ralat.'); toast('Rancangan dibuka semula sebagai draf.'); rtLoad({ grade: d.grade });
       });
     };
     var gb = $('#rt-grp'); if (gb) gb.onclick = function () { rtConfirmLeave().then(function (ok) { if (!ok) return; rtGroupDialog(d.takwim.group, false).then(function (x) { if (x) { RT.dirty = false; rtLoad({ grade: d.grade, noAuto: true }); } }); }); };
@@ -2575,7 +2633,7 @@
         });
       };
       if (!p) return go2();
-      openModal('<h2>Salin rancangan ' + d.previous.year + '</h2><p>Semua item dalam Draf semasa akan <b>diganti</b> dengan item rancangan ' + esc(d.gradeLabel) + ' ' + d.previous.year + ' (versi ' + d.previous.versionNo + ').</p>' +
+      openModal('<h2>Salin rancangan ' + d.previous.year + '</h2><p>Semua item dalam Draf semasa akan <b>diganti</b> dengan item rancangan ' + esc(d.gradeLabel) + ' ' + d.previous.year + '.</p>' +
         '<div class="modal-actions"><button class="btn" id="mclose">Batal</button><button class="btn primary" id="mok">Ganti semua item</button></div>');
       $('#mclose').onclick = closeModal; $('#mok').onclick = function () { closeModal(); go2(); };
     };
@@ -2639,10 +2697,10 @@
     var d = RT.d, p = d.plan;
     openModal('<h2>Import CSV (format KARIS-RTH-1)</h2><p class="small muted">Lajur: FormatVersion, SchoolLevel, Grade, PlanYear, Month (1–12 atau nama bulan), WeekInMonth (1–4), PracticeCode, BudgetMYR (pilihan). ' +
       'Fail eksport KARIS boleh diimport semula. XLSX belum disokong. Saiz maksimum 1 MB.</p>' +
-      '<div class="field"><label for="imf">Fail CSV</label><input type="file" id="imf" accept=".csv,text/csv"></div>' +
+      '<p class="ph"><button type="button" class="linkbtn" data-px="imtpl">Muat turun templat</button></p><div class="field"><label for="imf">Fail CSV</label><input type="file" id="imf" accept=".csv,text/csv"></div>' +
       (p && p.status === 'DRAFT' ? field({ name: 'mode', label: 'Cara import ke Draf sedia ada', type: 'select', value: 'replace', options: [{ value: 'replace', label: 'Ganti semua item' }, { value: 'fillEmpty', label: 'Tambah ke minggu kosong sahaja' }] }) : '') +
       (p && p.status === 'FINAL' ? '<div class="alert info">Rancangan Muktamad tidak diubah: import membuka versi draf baharu.</div>' : '') +
-      '<div id="impres"></div><div class="modal-actions"><button class="btn sm" id="imtpl">Muat turun templat</button><span class="flex1"></span><button class="btn" id="mclose">Batal</button>' +
+      '<div id="impres"></div><div class="modal-actions"><button class="btn sm dk" id="imtpl">Muat turun templat</button><span class="flex1"></span><button class="btn" id="mclose">Batal</button>' +
       '<button class="btn" id="imprev">Pratonton</button><button class="btn primary" id="imok" disabled>Sahkan import</button></div>', true);
     var text = '', fname = '';
     $('#mclose').onclick = closeModal;
@@ -2704,7 +2762,7 @@
   function pdfName(parts) { return 'KARIS-' + parts.map(function (x) { return String(x === undefined || x === null ? '' : x).replace(/[^A-Za-z0-9.]+/g, '-').replace(/^-+|-+$/g, ''); }).filter(Boolean).join('-') + '.pdf'; }
   var pdfReady = null;
   function pdfLoad() {
-    if (!pdfReady) pdfReady = ['js/pdf-glif.js', 'js/pdf.js'].reduce(function (p, u) { return p.then(function () { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = function () { s.remove(); no(new Error('muat ' + u)); }; document.head.appendChild(s); }); }); }, Promise.resolve())
+    if (!pdfReady) pdfReady = ['js/pdf-glif.js', 'js/pdf.js'].reduce(function (p, u) { return p.then(function () { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = u + '?v=' + CFG.APP_VERSION; s.onload = ok; s.onerror = function () { s.remove(); no(new Error('muat ' + u)); }; document.head.appendChild(s); }); }); }, Promise.resolve())
       .catch(function (e) { pdfReady = null; throw e; });
     return pdfReady;
   }
@@ -2806,10 +2864,9 @@
     if (!f) return '';
     var out = '';
     if (f.canForm) {
-      out += '<div class="card fcard"><h3>' + icon('menu-rekod-pelaksanaan') + 'Sesi hari ini</h3>';
+      out += '<div class="card fcard">' + cardHead('menu-rekod-pelaksanaan', 'Sesi hari ini', f.isCurrentYear && !(f.todaySessions === null && S.copy) ? esc(dayShort(f.today)) : '');
       if (!f.isCurrentYear) out += '<p class="small muted">Pilih tahun semasa untuk melihat sesi hari ini.</p>';
       else {
-        out += f.todaySessions === null && S.copy ? '' : '<p class="small muted">' + esc(f.todayLabel) + '</p>';
         if (f.todaySessions === null && S.copy) out += '<p class="small muted">Jadual hari ini sedang dikemas kini…</p>'; // salinan hari lain
         else if (!f.todaySessions || !f.todaySessions.length) {
           out += '<p class="small">' + (f.classCount ? 'Tiada sesi dijadualkan hari ini.' : 'Belum ada kelas. Cipta kelas dan jadual sesi dahulu.') + '</p>' + (f.classCount ? '' : '<button class="btn sm" data-go="kelas">Pengurusan Kelas</button>');
@@ -2822,12 +2879,12 @@
         }
       }
       out += '</div>';
-      out += '<div class="card fcard"><h3>' + icon('menu-rekod-pelaksanaan') + 'Borang Draf</h3>' + (f.drafts.count ? '<p class="small"><b>' + f.drafts.count + '</b> borang Draf</p>' +
+      out += '<div class="card fcard">' + cardHead('menu-rekod-pelaksanaan', 'Borang draf', '<b>' + f.drafts.count + '</b>') + (f.drafts.count ?
         f.drafts.items.map(function (x) { return '<div class="pc-row"><button class="linkbtn" data-form="' + esc(x.id) + '">' + esc(dateMs(x.date)) + ' · ' + esc(x.label) + ' · ' + esc(x.practice) + (x.amend ? ' (pindaan)' : '') + '</button></div>'; }).join('')
         : '<p class="small muted">Tiada borang Draf.</p>') + '<button class="btn sm" data-go="borang">Senarai borang</button></div>';
     }
     if (f.coverage && f.coverage.length) {
-      out += '<div class="card plancard"><h3>' + icon('menu-analitik-statistik') + 'Liputan dirancang / dilaksanakan</h3>' + f.coverage.map(function (c) {
+      out += '<div class="card plancard">' + cardHead('menu-analitik-statistik', 'Liputan amalan', '42 amalan') + f.coverage.map(function (c) {
         return '<div class="pc-row"><div class="pc-top"><b>' + esc(c.label) + '</b></div>' +
           '<div class="small muted">Dirancang: ' + (c.planned === null ? 'tiada rancangan' : c.planned + '/42') + '</div><div class="bar"><span class="bar-f" data-w="' + Math.round((c.planned || 0) * 100 / 42) + '"></span></div>' +
           '<div class="small muted">Dilaksanakan (borang Lengkap): ' + c.implemented + '/42</div><div class="bar"><span class="bar-f impl" data-w="' + Math.round(c.implemented * 100 / 42) + '"></span></div></div>';
@@ -2872,12 +2929,12 @@
     return r.pbkRole === 'GAB' ? weekCard(r.week) : monthSection(r);
   }
   function weekCard(w) {
-    var h = '<div class="section dash-week" aria-labelledby="dw-h"><h2 id="dw-h">' + icon('menu-rpt') + 'Minggu ini</h2>';
+    var hd = function (right) { return '<div class="section dash-week" role="region" aria-label="Minggu ini">' + cardHead('menu-rpt', 'Minggu ini', right, 'h2'); }, h = hd('');
     if (!w || w.locked) return h + '<p class="small muted">Amalan dirancang dipaparkan selepas langganan aktif.</p><button class="btn sm" data-go="pakej">Lihat pakej</button></div>';
     if (w.notCurrent) return h + '<p class="small muted">Pilih tahun semasa untuk melihat amalan minggu ini.</p></div>';
     if (w.holiday) return h + '<p><b>Minggu cuti — tiada amalan dirancang.</b></p><p class="small muted">' + esc(basisText(w.basis)) + '</p></div>';
-    var when = w.monthName + ' M' + w.week + (w.range ? ' · ' + dateMs(w.range.from) + (w.range.to !== w.range.from ? ' – ' + dateMs(w.range.to) : '') : '');
-    h += '<p class="small muted">' + esc(when) + ' · ' + esc(basisText(w.basis)) + '</p>';
+    h = hd(esc(w.monthName + ' M' + w.week));
+    h += '<p class="small muted">' + esc((w.range ? dateMs(w.range.from) + (w.range.to !== w.range.from ? ' – ' + dateMs(w.range.to) : '') + ' · ' : '') + basisText(w.basis)) + '</p>';
     if (w.reserve) return h + '<p><b>Minggu simpanan</b> — tiada amalan baharu dirancang minggu ini.</p></div>';
     if (!w.hasPlans) return h + '<p class="small">Belum ada Rancangan Tahunan.</p><button class="btn sm" data-go="rancangan-tahunan">Cipta rancangan</button></div>';
     if (!w.grades.length) return h + '<p class="small">Tiada amalan dirancang bagi minggu ini dalam Rancangan Tahunan anda.</p></div>';
@@ -2893,12 +2950,12 @@
   }
   function monthSection(r) {
     var m = r.month;
-    var h = '<div class="section dash-month" aria-labelledby="dm-h"><div class="dm-head"><h2 id="dm-h">' + icon('menu-analitik-statistik') + 'Bulan ini</h2>';
+    var h = '<div class="section dash-month" role="region" aria-label="Bulan ini"><div class="dm-head"><h2>' + icon('menu-analitik-statistik') + 'Bulan ini</h2>';
     if (!m || m.locked) return h + '</div><p class="small muted">Amalan dirancang dipaparkan selepas langganan aktif.</p><button class="btn sm" data-go="pakej">Lihat pakej</button></div>';
     DM.d = m; DM.role = r; if (!DM.m || DM.y !== m.year) { DM.m = m.currentMonth; DM.y = m.year; }
-    h += '<label class="dm-sel" for="dm-month">Bulan <select id="dm-month">' + DM_MONTHS.map(function (n, i) {
-      return '<option value="' + (i + 1) + '"' + (i + 1 === DM.m ? ' selected' : '') + '>' + n + ' ' + m.year + '</option>'; }).join('') + '</select></label>' +
-      (r.canPrint && m.grades.length ? '<button class="btn sm" id="dm-print">Cetak ringkasan bulan</button>' + (isPhone() ? '' : '<button class="btn sm" id="dm-pdf">Muat turun PDF</button>') : '') + '</div>' +
+    h += '<div class="dm-ctl"><select id="dm-month" aria-label="Bulan">' + DM_MONTHS.map(function (n, i) {
+      return '<option value="' + (i + 1) + '"' + (i + 1 === DM.m ? ' selected' : '') + '>' + n + ' ' + m.year + '</option>'; }).join('') + '</select>' +
+      (r.canPrint && m.grades.length ? '<button class="btn sm" id="dm-print">Cetak ringkasan bulan</button>' + (isPhone() ? '' : '<button class="btn sm dk" id="dm-pdf">Muat turun PDF</button>') : '') + '</div></div>' +
       '<p class="small muted">' + esc(r.pbkRoleName) + ' · data anda sendiri sahaja · ' + esc(basisText(m.basis)) + '</p>';
     if (!m.grades.length) return h + '<p class="small">Belum ada Rancangan Tahunan.</p><button class="btn sm" data-go="rancangan-tahunan">Cipta rancangan</button></div>';
     return h + '<div id="dm-body">' + monthBody() + '</div>' + monthGrid(m) + '</div>';
@@ -2928,12 +2985,18 @@
           return '<td' + (i + 1 === DM.m ? ' class="cur"' : '') + '>' + (mo.planned ? mo.done + '/' + mo.planned : '<span class="muted">·</span>') + '</td>';
         }).join('') + '<td><b>' + g.implemented + '/' + g.total + '</b></td><td class="small">' +
           ['E1', 'E2', 'E3', 'E4'].map(function (e) { return e + ' ' + (b[e] || 0) + '/' + m.target[e]; }).join(' · ') + '</td></tr>';
-      }).join('') + '</tbody></table></div>';
+      }).join('') + '</tbody></table></div>' +
+      // Telefon: 12 bulan dalam grid 4 × 3 (tiada skrol mendatar)
+      '<div class="dm-mini" role="group" aria-label="Kemajuan ikut ' + lv + '"><h3>Kemajuan ikut ' + lv + '</h3><p class="small muted">Dilaksanakan / dirancang setiap bulan</p>' + m.grades.map(function (g) {
+        var b = g.byElement || {};
+        return '<section class="dm-g"><div class="dm-gh"><b>' + esc(g.label) + '</b><span>Jumlah <b>' + g.implemented + '/' + g.total + '</b></span></div><ul>' + g.months.map(function (mo, i) {
+          return '<li data-mm="' + (i + 1) + '"' + (i + 1 === DM.m ? ' class="cur"' : '') + '><span>' + DM_MON[i] + '</span><b>' + (mo.planned ? mo.done + '/' + mo.planned : '·') + '</b></li>'; }).join('') + '</ul>' +
+          '<p class="small dm-e">' + ['E1', 'E2', 'E3', 'E4'].map(function (e) { return '<span>' + e + ' ' + (b[e] || 0) + '/' + m.target[e] + '</span>'; }).join('') + '</p></section>'; }).join('') + '</div>';
   }
   function shortcutCard(r) {
     var gb = r && r.pbkRole && r.pbkRole !== 'GAB';
     var row = function (route, ic, label) { return '<li><button type="button" class="sc-row" data-go="' + route + '">' + icon(ic) + '<span>' + label + '</span></button></li>'; };
-    return '<div class="card"><h3>' + icon('kumpulan-b-perancangan') + 'Pintasan</h3><ul class="sc-list">' + row('rancangan-tahunan', 'menu-rpt', 'Rancangan Tahunan') +
+    return '<div class="card">' + cardHead('kumpulan-b-perancangan', 'Pintasan') + '<ul class="sc-list">' + row('rancangan-tahunan', 'menu-rpt', 'Rancangan Tahunan') +
       row('bank-aktiviti', 'menu-bank-aktiviti', 'Bank Aktiviti') + row('bank-lembaran-kerja', 'menu-bank-lembaran-kerja', 'Bank Lembaran Kerja') +
       (gb ? row('katalog', 'kumpulan-b-perancangan', 'Katalog Amalan') : '') + '</ul></div>';
   }
@@ -2944,6 +3007,7 @@
       DM.m = Number(sel.value); $('#dm-body').innerHTML = monthBody();
       $all('.dm-grid .cur').forEach(function (x) { x.classList.remove('cur'); });
       $all('.dm-grid tr').forEach(function (tr) { var c = tr.children[DM.m]; if (c) c.classList.add('cur'); });
+      $all('[data-mm]').forEach(function (x) { x.classList.toggle('cur', Number(x.dataset.mm) === DM.m); });
     };
     if ($('#dm-print')) $('#dm-print').onclick = function () { printMonth(DM.m); };
     if ($('#dm-pdf')) $('#dm-pdf').onclick = function () { printMonth(DM.m, true); };
@@ -3058,8 +3122,8 @@
       smClsOpts(true).map(function (o) { return '<option value="' + esc(o.value) + '"' + (o.value === k.id ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') + '</select></label>' +
       '<label class="sm-f" for="sm-q"><span class="small muted">Cari dalam semua kelas</span><input id="sm-q" type="search" autocomplete="off" value="' + esc(SM.q) + '"></label>' +
       '<label class="sm-f" for="sm-st"><span class="small muted">Status</span><select id="sm-st">' + [['ACTIVE', 'Aktif'], ['ARCHIVED', 'Diarkib'], ['', 'Semua']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === SM.st ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
-      '<span class="flex1"></span><span class="sm-act">' + (w ? '<button class="btn primary sm" id="sm-new">+ Tambah murid</button><button class="btn sm" id="sm-paste">Tampal senarai</button>' : '') +
-      UI.menu(more, '', { aria: 'Cetak dan tindakan lain', cls: 'act-menu', inner: 'Cetak / Tindakan <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5z"/></svg>' }) + '</span></div>' +
+      '<span class="flex1"></span><span class="sm-act acts">' + (w ? '<button class="btn primary sm" id="sm-new">+ Tambah murid</button><button class="btn sm" id="sm-paste">Tampal senarai</button>' : '') +
+      UI.menu(more, '', { aria: 'Cetak dan tindakan lain', cls: 'act-menu', inner: '<span class="am-w">Cetak / Tindakan <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5z"/></svg></span><span class="am-n">' + ACT_INNER + '</span>' }) + '</span></div>' +
       '<div id="sm-list"></div><p class="small muted sm-foot">' + n + ' murid aktif' + (arc ? ' · ' + arc + ' diarkib' : '') + ' dalam ' + esc(k.label) + ' · Data ini dipadam pada ' + esc(d.purgeDate) + '.</p></div>');
     smList();
     $('#sm-cls').onchange = function () { SM.cls = this.value; SM.q = ''; this.blur(); smRender(); $('#sm-cls').focus(); };
@@ -3280,7 +3344,7 @@
     var d = KL.d, ro = d.readOnly || d.expired;
     var head = '<div class="section noprint"><div class="toolbar"><span class="small muted">Kelas ' + d.year + '</span>' +
       (d.readOnly ? '<span class="badge">Tahun lepas — baca sahaja</span>' : d.expired ? ENDED : '') + '<span class="flex1"></span>' +
-      (ro ? '' : '<button class="btn primary sm" id="kl-new">+ Kelas baharu</button>') + '</div></div>';
+      (ro ? '' : acts('<button class="btn primary sm" id="kl-new">+ Kelas baharu</button>')) + '</div></div>';
     if (!d.classes.length) {
       content(head + '<div class="section empty">' + icon('menu-pengurusan-kelas') + '<h2>Belum ada kelas bagi ' + d.year + '</h2><p class="muted">Cipta kelas pertama untuk mula mengisi Borang Pelaksanaan Aktiviti.</p></div>');
     } else {
@@ -3290,7 +3354,7 @@
         mob: function (k) { return { t: esc(k.label), s: [esc(k.gradeLabel), k.scheduleSet ? esc(k.summary) : ''], b: (k.scheduleSet ? '' : '<span class="badge warn">Jadual belum ditetapkan</span>') + (k.warning ? '<span class="badge warn">Semak jadual</span>' : '') + (k.status === 'ARCHIVED' ? '<span class="badge">Diarkib</span>' : '') }; }, cols: [
           { label: 'Kelas', w: 20, html: function (k) { return UI.cell(esc(k.label), esc(k.gradeLabel) + (k.status === 'ARCHIVED' ? ' · <span class="badge">Diarkib</span>' : '')); } },
           { label: 'Jadual sesi', w: 25, html: function (k) { return (k.scheduleSet ? esc(k.summary) : '<span class="badge warn">Belum ditetapkan</span>') + (k.warning ? ' <span class="badge warn">' + esc(k.warning) + '</span>' : ''); } },
-          { label: 'Rancangan Tahunan', w: 20, prio: 2, html: function (k) { return k.plan ? UI.cell((PST[k.plan.status] || [k.plan.status])[0] + ' v' + k.plan.versionNo, k.plan.planned + '/42 dirancang · ' + k.implemented + '/42 dilaksanakan') : '<span class="muted">Tiada</span>'; } },
+          { label: 'Rancangan Tahunan', w: 20, prio: 2, html: function (k) { return k.plan ? UI.cell((PST[k.plan.status] || [k.plan.status])[0], k.plan.planned + '/42 dirancang · ' + k.implemented + '/42 dilaksanakan') : '<span class="muted">Tiada</span>'; } },
           { label: 'Borang', w: 20, prio: 2, html: function (k) { var c = k.counts; return esc(c.COMPLETE + ' Lengkap · ' + c.DRAFT + ' Draf · ' + c.NOT_IMPLEMENTED + ' Tidak dilaksanakan'); } }],
         actions: function (k) {
           var arch = k.status === 'ARCHIVED';
@@ -3377,7 +3441,7 @@
       }).join('') + '</tbody></table></div><div class="error" id="f-sessions-err"></div>' +
       '<div id="jd-sum" class="mt12"></div>' +
       '<div class="toolbar mt12">' + (ro ? '<span class="badge">Baca sahaja</span><span class="flex1"></span><button type="button" class="btn" id="jd-back">Kembali</button>'
-        : '<button type="button" class="btn sm" id="jd-copy">Salin masa baris pertama ke semua hari bersesi</button><span class="flex1"></span><button type="button" class="btn" id="jd-back">Kembali</button><button type="submit" class="btn primary">Simpan jadual</button>') + '</div></form></div>');
+        : '<div class="acts"><button type="button" class="btn sm" id="jd-copy">Salin masa baris pertama ke semua hari bersesi</button><span class="flex1"></span><button type="button" class="btn" id="jd-back">Kembali</button><button type="submit" class="btn primary">Simpan jadual</button></div>') + '</div></form></div>');
     var form = $('#jdf');
     $('#jd-back').onclick = function () { go('kelas'); };
     if (ro) $all('input, select', form).forEach(function (x) { x.disabled = true; });
@@ -3451,15 +3515,14 @@
           { label: 'Masa', w: 15, html: function (f) { return '<span class="nowrap">' + esc(timeMs(f.start, f.end)) + '</span>'; } },
           { label: 'Kelas', w: 15, html: function (f) { return esc(f.classLabel); } },
           { label: 'Amalan', w: 12, html: function (f) { return '<span class="pcode">' + esc(f.practice) + '</span>'; } },
-          { label: 'Status', html: function (f) { return stBadge(f.status) + (f.versionNo > 1 ? ' <span class="badge">v' + f.versionNo + '</span>' : '') + (f.pendingAmend ? ' <span class="badge warn">Pindaan dalam draf</span>' : ''); } },
+          { label: 'Status', html: function (f) { return stBadge(f.status) + (f.versionNo > 1 ? ' <span class="badge">Dipinda</span>' : '') + (f.pendingAmend ? ' <span class="badge warn">Pindaan dalam draf</span>' : ''); } },
           { label: 'Cetak', w: 10, cls: 'c-print', html: function (f) { return r.canPrint && f.status !== 'NOT_IMPLEMENTED' ? '<button type="button" class="btn sm" data-fprint="' + esc(f.rowId) + '" aria-label="Cetak borang ' + esc(f.classLabel + ', ' + dateMs(f.date)) + '">Cetak</button>' : '<span class="muted">—</span>'; } }] }) +
         (r.total > r.pageSize ? UI.pager({ page: r.page, pages: Math.ceil(r.total / r.pageSize), total: r.total, unit: 'borang', prev: 'bl-prev', next: 'bl-next' }) : '') + '</div>';
       content('<div class="section noprint">' + UI.filterBar('<select id="bl-class" aria-label="Kelas">' + opt('', 'Semua kelas', BL.classId) + r.classes.map(function (k) { return opt(k.id, k.label + (k.status === 'ARCHIVED' ? ' (diarkib)' : ''), BL.classId); }).join('') + '</select>',
         '<select id="bl-month" aria-label="Bulan">' + opt(0, 'Semua bulan', BL.month) + MONTHS_MS.map(function (n, i) { return opt(i + 1, n, BL.month); }).join('') + '</select>' +
         '<select id="bl-status" aria-label="Status">' + opt('', 'Semua status', BL.status) + ['DRAFT', 'COMPLETE', 'NOT_IMPLEMENTED'].map(function (k) { return opt(k, UI.label('form', k), BL.status); }).join('') + '</select>', (BL.month ? 1 : 0) + (BL.status ? 1 : 0)) +
         '<div class="toolbar bl-filters">' + (r.readOnly ? '<span class="badge">Tahun lepas — baca sahaja</span>' : r.expired ? ENDED : '') + '<span class="flex1"></span>' +
-        (!r.readOnly && !r.expired && active.length ? '<button class="btn primary sm" id="bl-new">+ Borang baharu</button>' : '') +
-        (r.canPrint && r.classes.length ? '<button class="btn sm" id="bl-print">Cetak kumpulan</button>' : '') + '</div></div>' + list);
+        acts(!r.readOnly && !r.expired && active.length ? '<button class="btn primary sm" id="bl-new">+ Borang baharu</button>' : '', [r.canPrint && r.classes.length ? { id: 'bl-print', label: 'Cetak kumpulan' } : null]) + '</div></div>' + list);
       bindGo(); bindFormCards();
       var re = function () { BL.page = 1; PAGES.borang(); };
       $('#bl-class').onchange = function (e) { BL.classId = e.target.value; re(); };
@@ -3538,8 +3601,8 @@
     var r = BF.d, v = BF.v, ed = bfEditable(), f = r.form, h = r.header;
     // Pautan bank mengikut amalan: tukar amalan → pautan aktiviti/lembaran kerja lama dibuang (Catatan Aktiviti kekal).
     if (v.bankPractice !== v.practice) { if (v.activityId || v.worksheetId) { v.activityId = ''; v.worksheetId = ''; v.activityTitle = ''; v.worksheetTitle = ''; } v.bankPractice = v.practice; }
-    var statusLine = r.isNew ? '<span class="badge">Baharu (belum disimpan)</span>' : stBadge(f.status) + ' <span class="small muted">Versi ' + f.versionNo +
-      (r.isAmendment ? ' (pindaan; versi ' + (f.versionNo - 1) + ' kekal semasa sehingga pindaan ditanda Lengkap)' : (!f.current && f.status === 'COMPLETE' ? ' (digantikan)' : '')) + ' · dikemas kini ' + esc(fmtTs(f.updatedAt)) + '</span>';
+    var statusLine = r.isNew ? '<span class="badge">Baharu (belum disimpan)</span>' : stBadge(f.status) + ' <span class="small muted">' +
+      (r.isAmendment ? 'Pindaan: borang Lengkap sebelumnya kekal sehingga pindaan ditanda Lengkap · dikemas kini ' : !f.current && f.status === 'COMPLETE' ? 'Digantikan · dikemas kini ' : 'Dikemas kini ') + esc(fmtTs(f.updatedAt)) + '</span>';
     var dur = toMin(v.end) - toMin(v.start);
     var row = function (label, val) { return '<div class="bf-row"><div class="bf-l">' + label + '</div><div class="bf-c">:</div><div class="bf-v">' + val + '</div></div>'; };
     var els = ['E1', 'E2', 'E3', 'E4'].map(function (e) {
@@ -3563,7 +3626,7 @@
       '</div>';
     var cand = bfCandidates(), c = bfCellOf(v.date), sel = BF.P[v.practice], plan = r.plan;
     var amalan = '<div class="section bf-side"><h3>Amalan</h3>' +
-      '<p class="small">' + (plan ? 'Rancangan Tahunan ' + esc(r.cls.gradeLabel) + ': <span class="badge ' + (plan.status === 'FINAL' ? 'ok' : 'warn') + '">' + (PST[plan.status] || [plan.status])[0] + ' v' + plan.versionNo + '</span>' : '<span class="badge warn">Tiada Rancangan Tahunan ' + esc(r.cls.gradeLabel) + '</span>') + '</p>' +
+      '<p class="small">' + (plan ? 'Rancangan Tahunan ' + esc(r.cls.gradeLabel) + ': <span class="badge ' + (plan.status === 'FINAL' ? 'ok' : 'warn') + '">' + (PST[plan.status] || [plan.status])[0] + '</span>' : '<span class="badge warn">Tiada Rancangan Tahunan ' + esc(r.cls.gradeLabel) + '</span>') + '</p>' +
       (c ? '<p class="small muted">Tarikh dipetakan ke <b>' + MONTHS_MS[c.month - 1] + ' Minggu ' + c.week + '</b> (hari 1–7 → 1, 8–14 → 2, 15–21 → 3, 22–akhir → 4)</p>' : '') +
       (r.planChanged ? '<div class="alert warn">Rancangan berubah: amalan borang ini tiada lagi pada baris asal Rancangan Tahunan. Kekalkan atau pilih semula.</div>' : '') +
       (cand.length ? '<div class="bf-cands">' + cand.map(function (it) {
@@ -3598,13 +3661,13 @@
       else main = '<button class="btn" id="bf-print">Cetak</button>';
       if (!isPhone()) more.push(['bf-pdf', 'Muat turun PDF' + (f.status === 'DRAFT' ? ' (DRAF)' : '')]);
     }
-    var acts = main + actMenu(more);
+    var btns = actsMenu(main, more, ['bf-complete', 'bf-print']);
     var codeT = '<label class="toggle"><input type="checkbox" id="bf-code"' + (v.showCode ? ' checked' : '') + (ed ? '' : ' disabled') + '> Papar kod amalan di kaki halaman</label>';
     var vers = !r.isNew && r.versions.length > 1 ? '<details class="section"><summary>Sejarah versi (' + r.versions.length + ')</summary><ul class="bf-vers">' + r.versions.map(function (x) {
-      return '<li><button class="linkbtn" data-ver="' + esc(x.rowId) + '">Versi ' + x.versionNo + '</button> ' + stBadge(x.status) + (x.current ? ' <span class="badge ok">Semasa</span>' : x.status === 'COMPLETE' ? ' <span class="small muted">(digantikan)</span>' : '') + ' <span class="small muted">' + esc(fmtTs(x.completedAt || x.updatedAt)) + '</span></li>';
+      return '<li><button class="linkbtn" data-ver="' + esc(x.rowId) + '">' + esc(fmtTs(x.completedAt || x.updatedAt)) + '</button> ' + stBadge(x.status) + (x.current ? ' <span class="badge ok">Semasa</span>' : x.status === 'COMPLETE' ? ' <span class="small muted">(digantikan)</span>' : '') + '</li>';
     }).join('') + '</ul></details>' : '';
     content('<div class="noprint bf-back"><button type="button" class="linkbtn backlink" id="bf-back">← Kembali ke senarai borang</button></div>' +
-      '<div class="section noprint bf-bar"><div class="toolbar">' + statusLine + '<span class="flex1"></span>' + acts + '</div></div>' +
+      '<div class="section noprint bf-bar"><div class="toolbar">' + statusLine + '<span class="flex1"></span>' + btns + '</div></div>' +
       '<div class="bf-body">' + left + '<div class="bf-aside">' + amalan + '</div></div>' +
       '<div class="section bf-actions"><div class="toolbar">' + codeT + '</div>' +
       '</div>' + vers);
@@ -3708,7 +3771,7 @@
     });
     btn('#bf-amend', function () {
       return UI.confirm({ title: 'Cipta pindaan', body: 'Versi baharu akan dicipta. Versi semasa kekal sehingga pindaan ditanda Lengkap.', ok: 'Cipta pindaan', danger: false }).then(function (ok) { if (!ok) return;
-        return call('form.amend', { year: r.year, formId: r.form.id }, { write: true }).then(function (s) { if (bfAfter(s, 'Pindaan versi ' + s.versionNo + ' dicipta.')) bfReload(s.formId); });
+        return call('form.amend', { year: r.year, formId: r.form.id }, { write: true }).then(function (s) { if (bfAfter(s, 'Pindaan dicipta.')) bfReload(s.formId); });
       });
     });
     btn('#bf-openamend', function () { bfReload(r.form.id); });
@@ -3798,9 +3861,9 @@
       var yrs = [cy - 1, cy, cy + 1, cy + 2];
       content(saSettingsTabs('sa-takwim') + '<div class="section"><div class="toolbar"><h2 class="flex1">Urus Takwim</h2>' +
         '<select id="cal-year" aria-label="Tahun takwim">' + yrs.map(function (y) { return '<option value="' + y + '"' + (y === r.year ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
-        (st ? '<span class="badge ' + st[1] + '">' + st[0] + ' · versi ' + cur.versionNo + '</span>' : '<span class="badge">Belum ada takwim</span>') + '</div>' +
+        (st ? '<span class="badge ' + st[1] + '">' + st[0] + '</span>' : '<span class="badge">Belum ada takwim</span>') + '</div>' +
         '<p class="small muted">Masukkan 4 bahagian persekolahan (Penggal 1 bahagian 1–2, Penggal 2 bahagian 1–2) bagi setiap kumpulan, tepat seperti dalam PDF Kalendar Akademik KPM. Cuti perayaan tambahan dan cuti umum tidak dimasukkan. Semak setiap nilai terhadap PDF sebelum mengesahkan.</p>' +
-        '<div class="toolbar"><label class="btn sm" for="cal-pdf">Muat naik PDF KPM</label><input type="file" id="cal-pdf" accept="application/pdf" class="sr-only">' +
+        '<div class="toolbar cal-pdf"><label class="btn sm" for="cal-pdf">Muat naik PDF KPM</label><input type="file" id="cal-pdf" accept="application/pdf" class="sr-only">' +
         (cur && cur.pdf ? '<button class="btn sm" type="button" id="cal-view">Buka PDF rujukan</button><span class="small muted">' + esc(cur.pdf.name) + ' · ' + Math.round(cur.pdf.bytes / 1024) + ' KB</span>' : '<span class="small muted">Belum ada PDF rujukan (maksimum 10 MB).</span>') +
         '</div><div id="cal-pdf-link" class="small"></div></div>' +
         '<form id="calf" novalidate class="section"><div class="form-alert hidden" role="alert"></div>' +
@@ -3808,10 +3871,9 @@
         '<div class="cal-groups">' + calGroupHtml('A', cur && cur.A, r.labels, r.weekStartDefault, errs, chk, r.groups) + calGroupHtml('B', cur && cur.B, r.labels, r.weekStartDefault, errs, chk, r.groups) + '</div>' +
         (chk && chk.warnings && chk.warnings.length ? '<div class="alert warn"><b>Amaran (tidak menghalang):</b><ul>' + chk.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></div>' : '') +
         (chk ? (chk.ok ? '<p class="ok-t small">Semakan lulus.</p>' : '<p class="small alert err">' + Object.keys(errs).length + ' ralat — betulkan medan bertanda merah.</p>') : '') +
-        '<div class="toolbar"><button class="btn primary" type="submit">Simpan Draf dan semak</button>' +
-        (cur && cur.status === 'DRAFT' ? '<button class="btn" type="button" id="cal-confirm"' + (chk && chk.ok && cur.pdf ? '' : ' disabled') + '>Sahkan takwim…</button>' : '') + '</div></form>' +
-        '<div class="section"><h3>Sejarah versi</h3>' + UI.table({ caption: 'Versi takwim', rows: r.versions, empty: 'Tiada versi.', mob: function (v) { var s = CAL_ST[v.status] || [v.status, '']; return { t: 'Versi ' + v.versionNo, s: [v.confirmedAt ? 'Disahkan ' + esc(fmtTs(v.confirmedAt)) : 'Belum disahkan'], b: '<span class="badge ' + s[1] + '">' + s[0] + '</span>' }; }, cols: [
-          { label: 'Versi', w: 10, html: function (v) { return 'v' + v.versionNo; } },
+        '<div class="toolbar"><div class="acts"><button class="btn primary" type="submit">Simpan Draf dan semak</button>' +
+        (cur && cur.status === 'DRAFT' ? '<button class="btn" type="button" id="cal-confirm"' + (chk && chk.ok && cur.pdf ? '' : ' disabled') + '>Sahkan takwim…</button>' : '') + '</div></div></form>' +
+        '<div class="section"><h3>Sejarah versi</h3>' + UI.table({ caption: 'Versi takwim', rows: r.versions, empty: 'Tiada versi.', mob: function (v) { var s = CAL_ST[v.status] || [v.status, '']; return { t: v.confirmedAt ? 'Disahkan ' + esc(fmtTs(v.confirmedAt)) : 'Belum disahkan', s: [], b: '<span class="badge ' + s[1] + '">' + s[0] + '</span>' }; }, cols: [
           { label: 'Status', w: 16, html: function (v) { var s = CAL_ST[v.status] || [v.status, '']; return '<span class="badge ' + s[1] + '">' + s[0] + '</span>'; } },
           { label: 'Disahkan', w: 22, prio: 2, html: function (v) { return v.confirmedAt ? esc(fmtTs(v.confirmedAt)) : '—'; } },
           { label: 'Catatan', html: function (v) { return UI.clamp(v.reason || '—'); } }] }) + '</div>');
@@ -3842,7 +3904,7 @@
         });
       });
       var cf = $('#cal-confirm'); if (cf) cf.onclick = function () {
-        saConfirm({ title: 'Sahkan takwim?', body: 'Sahkan takwim ' + r.year + ' (versi ' + cur.versionNo + ')? Takwim ini akan digunakan untuk rancangan lalai dan tarikh minggu semua guru.', ok: 'Ya, sahkan' }, function () {
+        saConfirm({ title: 'Sahkan takwim?', body: 'Sahkan takwim ' + r.year + '? Takwim ini akan digunakan untuk rancangan lalai dan tarikh minggu semua guru.', ok: 'Ya, sahkan' }, function () {
           return call('admin.cal.confirm', { calendarId: cur.id, baseVersion: cur.version }, { write: true }).then(function (res) {
             if (res.ok) { toast('Takwim ' + r.year + ' disahkan. Guru kini melihat tarikh minggu dalam Rancangan Tahunan.'); go('sa-takwim'); }
             return res;
@@ -3860,7 +3922,7 @@
       if (!r.ok) return errorBox(r);
       var pages = Math.max(1, Math.ceil(r.total / r.pageSize));
       var stKey = function (x) { return x.verification === 'UNVERIFIED' ? 'UNVERIFIED' : x.mergedInto ? 'MERGED' : x.active ? 'ACTIVE' : (x.verification === 'REJECTED' ? 'REJECTED' : 'INACTIVE'); };
-      content(saSettingsTabs('sa-sekolah') + '<div class="section"><div class="toolbar"><span class="flex1"></span><button class="btn sm" type="button" id="sch-add">+ Tambah</button><button class="btn sm" type="button" id="sch-imp">Import CSV KPM</button></div>' +
+      content(saSettingsTabs('sa-sekolah') + '<div class="section"><div class="toolbar"><span class="flex1"></span><div class="acts"><button class="btn sm" type="button" id="sch-add">+ Tambah</button><button class="btn sm" type="button" id="sch-imp">Import CSV KPM</button></div></div>' +
         '<form id="schf" role="search">' + UI.filterBar('<input type="search" name="q" placeholder="Cari nama atau kod (minimum 3 aksara)" aria-label="Cari sekolah" value="' + esc(SCH.q) + '"><button class="btn" type="submit">Tapis</button>',
         '<select name="state" aria-label="Negeri"><option value="">Semua negeri</option>' + STATE_OPTS.map(function (s) { return '<option value="' + s[0] + '"' + (s[0] === SCH.state ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select>' +
         '<select name="level" aria-label="Tahap"><option value="">SR & SM</option><option value="SR"' + (SCH.level === 'SR' ? ' selected' : '') + '>SR</option><option value="SM"' + (SCH.level === 'SM' ? ' selected' : '') + '>SM</option></select>' +
@@ -4199,9 +4261,9 @@
       if (own && !r.readOnly) { if (!r.expired) more.push(['bd-edit', 'Sunting']); more.push(['bd-del', 'Padam', 1]); }
       if (r.canCopyToCurrent) more.push(['bd-cty', 'Salin ke tahun semasa']);
       if (r.canPrint && !isPhone()) more.push(['bd-pdf', 'Muat turun PDF']);
-      var acts = (r.canPrint ? '<button class="btn primary sm" id="bd-print">Cetak panduan</button>' : '') + actMenu(more);
+      var btns = actsMenu(r.canPrint ? '<button class="btn primary sm" id="bd-print">Cetak panduan</button>' : '', more, [own ? 'bd-edit' : 'bd-copy']);
       content('<div class="noprint bf-back"><button type="button" class="linkbtn backlink" id="bd-back">← Bank Aktiviti</button></div>' +
-        '<div class="section bk-detail"><div class="bk-top">' + srcBadge(it) + stLabel(it) + '<span class="small muted">' + esc(tcode(it.code)) + '</span><span class="flex1"></span><span class="bk-acts noprint">' + acts + '</span></div>' +
+        '<div class="section bk-detail"><div class="bk-top">' + srcBadge(it) + stLabel(it) + '<span class="small muted">' + esc(tcode(it.code)) + '</span><span class="flex1"></span><span class="bk-acts noprint">' + btns + '</span></div>' +
         '<div class="bk-h"><h2>' + esc(it.title) + '</h2>' + (r.expired ? '' : favBtn('bd-fav', r.fav)) + '</div>' + (it.contexts.length ? '<div class="bk-ctxs">' + ctxChips(it.contexts) + '</div>' : '') + actBodyHtml(r) + '</div>');
       $('#bd-back').onclick = function () { go('bank-aktiviti'); };
       if ($('#bd-fav')) $('#bd-fav').onclick = function () { bkFav('ACT', it.id, $('#bd-fav')).then(function (x) { if (x && x.ok) r.fav = x.fav; }); };
@@ -4540,7 +4602,7 @@
       if (own && !r.readOnly) { if (!r.expired) more.push(['wd-edit', 'Sunting']); more.push(['wd-del', 'Padam', 1]); }
       if (r.canCopyToCurrent) more.push(['wd-cty', 'Salin ke tahun semasa']);
       if (it.hasFile && wmain.indexOf('wd-file') < 0) more.push(['wd-file', 'Muat turun fail']);
-      var acts = wmain + actMenu(more);
+      var btns = actsMenu(wmain, more, [own ? 'wd-edit' : 'wd-copy']);
       var guide = '<div class="bk-kvs">' + kv(r.gradeLabel, r.practice ? '<span class="pcode">' + esc(r.practice.code) + '</span> ' + esc(r.practice.text) : esc(it.practice)) +
         kv('Objektif', esc(it.objective), true) + kv('Ruang jawapan', esc(it.responseSpace), true) + kv('Panduan guru', esc(it.teacherGuide), true) +
         kv('Perbincangan susulan', esc(it.followUpDiscussion), true) + kv('Catatan', esc(it.notes), true) +
@@ -4548,7 +4610,7 @@
         (it.copiedFromLabel ? kv('Disalin daripada', esc(tlabel(it.copiedFromLabel))) : '') +
         (it.hasFile ? kv('Fail', esc((it.fileName || it.code) + ' · ' + (it.fileMime === 'application/pdf' ? 'PDF' : it.fileMime === 'image/png' ? 'PNG' : 'JPG') + ' · ' + Math.round(it.fileBytes / 1024) + ' KB')) : '') + '</div>'; // 6C-D3: tiada nota sumber (positionNote/licenseNote) kepada guru
       content('<div class="noprint bf-back"><button type="button" class="linkbtn backlink" id="wd-back">← Bank Lembaran Kerja</button></div>' +
-        '<div class="section"><div class="bk-top">' + srcBadge(it) + stLabel(it) + '<span class="flex1"></span><span class="bk-acts noprint">' + acts + '</span></div>' +
+        '<div class="section"><div class="bk-top">' + srcBadge(it) + stLabel(it) + '<span class="flex1"></span><span class="bk-acts noprint">' + btns + '</span></div>' +
         '<div class="bk-h"><h2>' + esc(it.title) + '</h2>' + (r.expired ? '' : favBtn('wd-fav', r.fav)) + '</div>' + guide + '</div>' +
         (it.kind === 'STRUCTURED' ? '<div class="section lk-preview"><div class="bk-top"><h3>Pratonton A4</h3><span class="flex1"></span>' +
           (it.src === 'KARIS_CONTENT' ? '<label class="toggle noprint"><input type="checkbox" id="wd-foot"' + (WS_FOOT ? ' checked' : '') + '> Papar kaki cetakan</label>' : '') +
@@ -4771,9 +4833,9 @@
         : actBodyHtml({ item: it, gradeLabel: (it.level === 'SM' ? 'Tingkatan ' : 'Tahun ') + it.grade, practice: null, officialNote: '', positionNote: it.positionNote, related: [], sa: true });
       openModal('<h2>' + esc(it.code) + ' — ' + esc(it.title) + '</h2><p>' + srcBadge(it) + ' ' + UI.badge('content', it.status) + ' <span class="small muted">versi ' + esc(it.version) + '</span></p>' +
         (karis && r.missing.length ? '<div class="alert warn">Medan wajib belum lengkap untuk Diterbitkan: ' + esc(r.missing.join(', ')) + '</div>' : '') +
-        '<div class="toolbar">' + (karis ? '<button class="btn sm" id="sai-edit">Sunting</button><button class="btn sm primary" id="sai-rev">Rekod semakan</button>' : '') +
+        '<div class="toolbar"><div class="acts">' + (karis ? '<button class="btn sm" id="sai-edit">Sunting</button><button class="btn sm primary" id="sai-rev">Rekod semakan</button>' : '') +
         (!ws && !karis ? '<button class="btn sm" id="sai-spell">Rekod pembetulan ejaan</button>' : '') +
-        (it.status !== 'RETIRED' ? '<button class="btn sm danger" id="sai-arc">Arkib</button>' : '') + '<span class="flex1"></span><button class="btn sm" id="sai-x">Tutup</button></div>' +
+        (it.status !== 'RETIRED' ? '<button class="btn sm danger" id="sai-arc">Arkib</button>' : '') + '<span class="flex1"></span><button class="btn sm" id="sai-x">Tutup</button></div></div>' +
         '<div class="sa-item-body">' + body + '</div>' +
         (it.textSource && it.textSource.length ? '<h3 class="mt12">Pembetulan ejaan direkod</h3><ul class="small">' + it.textSource.map(function (t) { return '<li>' + esc(t.field) + ': asal "' + esc(t.original) + '"' + (t.from ? ' (' + esc(t.from) + ' → ' + esc(t.to) + ')' : '') + (t.note ? ' — ' + esc(t.note) : '') + '</li>'; }).join('') + '</ul>' : '') +
         '<h3 class="mt12">Sejarah semakan</h3>' + (r.reviews.length ? '<ul class="small">' + r.reviews.map(function (x) { return '<li>' + esc(x.date || fmtTs(x.at)) + ' · ' + esc(x.toLabel) + ' · ' + esc(x.reviewer) + ' (v' + esc(x.version) + ')' + (x.comments ? ' — ' + esc(x.comments) : '') + '</li>'; }).join('') + '</ul>' : '<p class="small muted">Belum ada semakan.</p>') +
@@ -4883,10 +4945,28 @@
     var root = $('#modal-root');
     if (!root.firstChild) modalPrev = document.activeElement;
     modalDirty = false;
-    root.innerHTML = '<div class="modal-bg' + (cls ? ' ' + cls : '') + '"><div class="modal' + (wide ? ' wide' : '') + (cls ? ' ' + cls : '') + '" role="dialog" aria-modal="true">' + html + '</div></div>';
+    root.innerHTML = '<div class="modal-bg' + (cls ? ' ' + cls : '') + '"><div class="modal' + (wide ? ' wide' : '') + (cls ? ' ' + cls : '') + '" role="dialog" aria-modal="true">' + html + '</div></div>'; UI.fitLabels(root);
     var first = $('.modal input, .modal button', root); if (first) first.focus({ preventScroll: true }); var mb = $('.modal', root); if (mb) mb.scrollTop = 0;
   }
   function closeModal() { $('#modal-root').innerHTML = ''; modalDirty = false; var p = modalPrev; modalPrev = null; if (p && p.focus && document.contains(p)) p.focus(); }
+  /** Kumpulan butang halaman. Desktop: seperti biasa (sebaris). Telefon (≤ 600 px, CSS): main lebar penuh; selebihnya satu baris lebar sama; yang jarang dalam "⋯".
+   *  list = [{ id, label, rare, risky, cls }]; butang yang jarang kekal dalam DOM (tersembunyi di telefon) supaya pengendali (#id) sama. */
+  function acts(main, list) {
+    list = (list || []).filter(Boolean); if (!main && !list.length) return '';
+    var rare = list.filter(function (x) { return x.rare; }), vis = list.length - rare.length;
+    return '<div class="acts' + (main && !vis && rare.length ? ' solo' : '') + '">' + (main || '') + list.map(function (x) { return '<button type="button" class="btn sm ' + (x.cls || '') + (x.rare ? ' dk' : '') + '" id="' + x.id + '">' + esc(x.label) + '</button>'; }).join('') +
+      (rare.length ? '<span class="ph">' + UI.menu(rare.map(function (x) { return { label: x.label, risky: !!x.risky, run: function () { var b = $('#' + x.id); if (b) b.click(); } }; }), '', { aria: 'Tindakan lain', cls: 'act-menu', inner: ACT_INNER }) + '</span>' : '') + '</div>';
+  }
+  /** Skrin yang menggunakan menu "Tindakan" di desktop: di telefon, tindakan dalam show (ID) menjadi butang dan bakinya dalam "⋯". */
+  function actsMenu(main, more, show) {
+    var pub = (more || []).filter(function (a) { return show.indexOf(a[0]) >= 0; }), rest = (more || []).filter(function (a) { return show.indexOf(a[0]) < 0; });
+    if (!main && !(more || []).length) return '';
+    return '<div class="acts' + (main && !pub.length && rest.length ? ' solo' : '') + '">' + main + (more && more.length ? '<span class="dk">' + actMenu(more) + '</span>' : '') +
+      pub.map(function (a) { return '<button type="button" class="btn sm ph" data-px="' + a[0] + '">' + esc(a[1]) + '</button>'; }).join('') +
+      (rest.length ? '<span class="ph">' + UI.menu(rest.map(function (a) { return { label: a[1], risky: !!a[2], run: function () { var b = $('#' + a[0]); if (b) b.click(); } }; }), '', { aria: 'Tindakan lain', cls: 'act-menu', inner: ACT_INNER }) + '</span>' : '') + '</div>';
+  }
+  var ACT_INNER = '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-px]'), t = b && $('#' + b.dataset.px); if (t) t.click(); });
   /** 6C: menu "Tindakan" — more = [[id, label, risky]]. Butang asal disimpan tersembunyi supaya pengendali (#id) kekal sama. */
   function actMenu(more) {
     if (!more || !more.length) return '';
@@ -4927,8 +5007,39 @@
   window.addEventListener('appinstalled', function () { deferredInstall = null; toast('KARIS telah dipasang.'); });
   function netBanner() { var o = $('#offline'); if (o) o.classList.toggle('hidden', navigator.onLine !== false); }
   window.addEventListener('online', netBanner); window.addEventListener('offline', netBanner); netBanner();
+  // Versi baharu: service worker memaklumkan halaman; halaman dimuat semula sendiri apabila selamat (tiada isian, dialog atau simpanan yang belum selesai).
+  // Sekali sahaja bagi setiap versi (karis.rl) supaya tidak berulang. Skrin semasa dibuka semula (karis.go).
+  var UPD = { v: '', at: Date.now(), act: 0, reg: null, chk: 0 };
+  function updSafe() {
+    var idle = Date.now() - UPD.act;
+    if (WQ.pending || $('#print-root iframe')) return false;
+    if (S.token && $('#shell')) return !pageBusy() && !$('.rowmenu') && (Date.now() - UPD.at < 15000 || document.hidden || idle > 15000);
+    if (!$('#app form')) return true;
+    if (!$all('#app form input').some(function (x) { return x.type !== 'checkbox' && x.value; })) return true;
+    return !!$('#login') && !$('#login').classList.contains('hidden') && idle > 30000; // pengisian automatik pelayar; borang lain tidak diganggu
+  }
+  function updReload(route) {
+    if (!UPD.v || load('karis.rl') === UPD.v) return false;
+    store('karis.rl', UPD.v);
+    if (load('karis.rl') !== UPD.v) return false; // storan disekat: elak gelung
+    if (S.token && route) store('karis.go', CHILD[route] || route);
+    location.reload(); return true;
+  }
+  function updTry() { if (UPD.v && updSafe()) updReload(S.route); }
+  /** Skrin yang dibuka sebelum muat semula versi baharu (sekali guna). */
+  function updRoute(def) { var r = load('karis.go'); if (!r) return def; store('karis.go', null); return S.nav.some(function (m) { return m.route === r && m.state === 'OPEN'; }) ? r : def; }
+  ['pointerdown', 'keydown', 'input'].forEach(function (ev) { document.addEventListener(ev, function () { UPD.act = Date.now(); }, { capture: true, passive: true }); });
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () { /* PWA tanpa SW tetap berfungsi dalam talian */ }); });
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      if (!e.data || e.data.type !== 'karis-update') return;
+      if (e.ports && e.ports[0]) e.ports[0].postMessage('ok');
+      if (e.data.v !== CFG.APP_VERSION) { UPD.v = String(e.data.v); updTry(); }
+    });
+    setInterval(updTry, 5000);
+    var updCheck = function () { if (UPD.reg && Date.now() - UPD.chk > 300000 && navigator.onLine !== false) { UPD.chk = Date.now(); UPD.reg.update().catch(function () {}); } };
+    document.addEventListener('visibilitychange', function () { if (document.hidden) updTry(); else updCheck(); });
+    setInterval(updCheck, 1800000);
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).then(function (r) { UPD.reg = r; UPD.chk = Date.now(); }).catch(function () { /* PWA tanpa SW tetap berfungsi dalam talian */ }); });
   }
   if (CFG.ENV !== 'PROD') { var rb = $('#env-ribbon'); rb.textContent = CFG.ENV + ' · data rekaan'; rb.classList.remove('hidden'); }
 
