@@ -2431,14 +2431,17 @@
     return { placed: placed, by: by, n: n, total: RT.d.catalog.practices.length, missing: missing };
   }
   var PST = UI.STATUS.plan;
-  var PSRC = { OWN: 'Sendiri', COPY_PREVIOUS_YEAR: 'Salinan', IMPORT_FILE: 'Import', DEFAULT_MODULE: 'Lalai mengikut susunan modul' };
+  var PSRC = { OWN: 'Susunan sendiri', COPY_PREVIOUS_YEAR: 'Salinan', IMPORT_FILE: 'Import', DEFAULT_MODULE: 'Lalai mengikut susunan modul' };
   /** Pilihan versi: status dan tarikh (tiada nombor versi). Dua label yang sama dibezakan dengan masa. */
   function rtVerLabel(v, all) {
     var at = function (x) { return (x.status === 'DRAFT' ? '' : x.finalisedAt) || x.updatedAt; }, lab = function (x, f) { return (PST[x.status] || [x.status])[0] + (at(x) ? ' · ' + f(at(x)) : ''); };
     var a = lab(v, fmtDate); return all.filter(function (x) { return lab(x, fmtDate) === a; }).length > 1 ? lab(v, fmtTs) : a;
   }
+  /** Rancangan lalai yang sudah disimpan oleh guru: pelayan menukar sumber item daripada DEFAULT kepada TEACHER. */
+  function rtOwnNow(p) { return p.source === 'DEFAULT_MODULE' && (p.own || (RT.d.items || []).some(function (it) { return it.source && it.source !== 'DEFAULT'; })); }
   /** Asal rancangan. Rujukan tersimpan ("TAKWIM v1 B", "Salinan rancangan 2026, versi 2") mengandungi nombor dalaman yang tidak dipaparkan. */
   function rtSource(p) {
+    if (rtOwnNow(p)) return PSRC.OWN;
     var s = PSRC[p.source] || p.source, r = String(p.sourceRef || ''), g = /^TAKWIM v\d+ ([AB])$/.exec(r);
     if (p.source === 'DEFAULT_MODULE') return s + (g ? ' · Kumpulan ' + g[1] : '');
     r = r.replace(/, versi \d+$/, ''); return !r ? s : /^Salinan/.test(r) ? r : s + ': ' + r;
@@ -2483,7 +2486,7 @@
   /** 8C (keputusan pemilik 24 Dis 2026): nota draf; hilang apabila muktamad. Ayat "mengikut susunan modul" hanya bagi rancangan lalai. Tidak dicetak. */
   function rtDraftNote() {
     var p = RT.d.plan; if (!p || !rtCanEdit()) return '';
-    return '<div class="alert info noprint" id="rt-draf">' + (p.source === 'DEFAULT_MODULE' ? 'Rancangan Tahunan ini telah disediakan sebagai draf mengikut susunan modul.' : 'Rancangan Tahunan ini masih draf.') +
+    return '<div class="alert info noprint" id="rt-draf">' + (p.source === 'DEFAULT_MODULE' && !rtOwnNow(p) ? 'Rancangan Tahunan ini telah disediakan sebagai draf mengikut susunan modul.' : 'Rancangan Tahunan ini masih draf.') +
       ' Anda boleh mengubah suai atau memuktamadkannya.</div>';
   }
   function rtMarkDirty() { RT.dirty = true; var b = $('#rt-dirty'); if (b) b.classList.remove('hidden'); rtRenderCov(); }
@@ -2654,9 +2657,10 @@
     if (bad.length) { toast('Anggaran RM tidak sah pada ' + bad.length + ' item (nombor ≥ 0, 2 tempat perpuluhan).'); return Promise.resolve(false); }
     var codes = RT.codes, items = RT.items.map(function (it) { return { month: it.month, week: it.week, code: it.code, budget: it.budget, source: it.source }; });
     var payload = function () { return { year: d.year, planId: p.id, baseVersion: p.version, showCodes: codes, items: items }; };
+    p.own = true;
     var badge = function (show) { var b = $('#rt-dirty'); if (b && RT.d === d) b.classList.toggle('hidden', !show); };
     var fail = function (r) {
-      if (RT.d === d) { RT.dirty = true; badge(true); }
+      p.own = false; if (RT.d === d) { RT.dirty = true; badge(true); }
       toast((wait ? '' : 'Rancangan Tahunan TIDAK disimpan: ') + (r.code === 'CONFLICT' ? 'Rancangan telah dikemas kini di sesi lain. Muat semula halaman.' : (r.message || 'Ralat.')));
     };
     if (wait) {
@@ -2990,7 +2994,7 @@
       '<div class="dm-mini" role="group" aria-label="Kemajuan ikut ' + lv + '"><h3>Kemajuan ikut ' + lv + '</h3><p class="small muted">Dilaksanakan / dirancang setiap bulan</p>' + m.grades.map(function (g) {
         var b = g.byElement || {};
         return '<section class="dm-g"><div class="dm-gh"><b>' + esc(g.label) + '</b><span>Jumlah <b>' + g.implemented + '/' + g.total + '</b></span></div><ul>' + g.months.map(function (mo, i) {
-          return '<li data-mm="' + (i + 1) + '"' + (i + 1 === DM.m ? ' class="cur"' : '') + '><span>' + DM_MON[i] + '</span><b>' + (mo.planned ? mo.done + '/' + mo.planned : '·') + '</b></li>'; }).join('') + '</ul>' +
+          return '<li data-mm="' + (i + 1) + '"' + (i + 1 === DM.m ? ' class="cur"' : '') + '><span>' + DM_MON[i] + '</span><b>' + (mo.planned ? mo.done + '/' + mo.planned : '—') + '</b></li>'; }).join('') + '</ul>' +
           '<p class="small dm-e">' + ['E1', 'E2', 'E3', 'E4'].map(function (e) { return '<span>' + e + ' ' + (b[e] || 0) + '/' + m.target[e] + '</span>'; }).join('') + '</p></section>'; }).join('') + '</div>';
   }
   function shortcutCard(r) {
