@@ -46,12 +46,12 @@
     var seq = S.pageSeq;
     if (opts.write) return wqPush(action, payload);
     if (RC_READ[action] && S.token) return rcRead(action, payload || {}, seq);
-    return rawCall(action, payload, seq);
+    return rawCall(action, payload, seq, opts);
   }
-  function rawCall(action, payload, seq) {
+  function rawCall(action, payload, seq, opts) {
     // Bacaan selepas tulisan yang belum selesai menunggu tulisan itu (cth. cetak selepas simpan optimistik).
     var tok = S.token;
-    return whenIdle().then(function () { return API.call(action, payload, { token: S.token }); }).then(function (res) { return checkRes(res, seq, false, tok); });
+    return whenIdle().then(function () { return API.call(action, payload, { token: S.token, once: !!(opts && opts.once), onBusy: opts && opts.onBusy }); }).then(function (res) { return checkRes(res, seq, false, tok); });
   }
   function checkRes(res, seq, write, tok) {
     if (tok && tok !== S.token) return new Promise(function () {}); // E-3: jawapan sesi lama selepas log keluar segera tidak menyentuh sesi baharu
@@ -160,7 +160,7 @@
     rcTok(); rcDrop(action);
     WQ.pending++; syncInd();
     var p = WQ.tail.then(function () {
-      return API.call(action, typeof payload === 'function' ? payload() : payload, { token: tok, write: true });
+      return API.call(action, typeof payload === 'function' ? payload() : payload, { token: tok, write: true, onBusy: toast });
     });
     WQ.tail = p.then(function () {}, function () {});
     WQ.tail.then(function () {
@@ -540,7 +540,7 @@
       var w = $('#login-wait'), lain = $all('.auth-links, .install, .h-auth, .auth-card > .alert');
       var tunggu = function (on) { form.classList.toggle('hidden', on); w.classList.toggle('hidden', !on); w.innerHTML = on ? '<p class="wait-t"><b>Mengesahkan akaun…</b></p>' + UI.skeleton(3) + '<p class="small muted">Biasanya 10–20 saat.</p>' : ''; lain.forEach(function (x) { x.classList.toggle('wait-hide', on); }); };
       tunggu(true);
-      return call('auth.login', { username: d.username, password: d.password, client: browserHint(), keep: d.keep === true }).then(function (res) {
+      return call('auth.login', { username: d.username, password: d.password, client: browserHint(), keep: d.keep === true }, { once: true, onBusy: function (m) { var h = $('.wait-t b', w); if (h) h.textContent = m; } }).then(function (res) {
         if (!res.ok) { tunggu(false); showErrors(form, { ok: false, message: res.message }); $('#f-password').value = ''; $('#f-password').focus(); return; }
         if (res.mfaRequired) return renderMfa(res.mfaToken);
         startSession(res.token, res.session, res.keep === true);
@@ -590,7 +590,7 @@
         '<div class="notice pre privacy-box" id="privacy-text" tabindex="0" role="region" aria-label="Notis Privasi KARIS">' + esc(f.privacyText) + '</div></div>' +
         '<div class="field check"><input type="checkbox" id="f-privacyAccepted" name="privacyAccepted"><label for="f-privacyAccepted">Saya telah membaca dan bersetuju dengan Notis Privasi KARIS.</label></div>' +
         '<div class="error" id="f-privacyAccepted-err"></div>' +
-        '<button class="btn primary block" type="submit">Daftar</button></form>' +
+        '<button class="btn primary block" type="submit">Daftar</button><p class="small mt12" id="reg-wait" role="status"></p></form>' +
         '<div class="auth-links"><button class="linkbtn" id="back">Sudah ada akaun? Log masuk</button></div>', true);
       $('#back').onclick = function () { renderLogin(); };
       // Kumpulan takwim A/B disembunyikan (Iterasi 3, KP13 → FASA KEMUDIAN): pelayan mengisi cadangan negeri secara senyap.
@@ -604,7 +604,9 @@
       onSubmit($('#reg'), function (d, form) {
         d.privacyAccepted = $('#f-privacyAccepted').checked;
         schoolPayload(d);
-        return call('auth.register', d).then(function (res) {
+        var st = $('#reg-wait'); st.textContent = '';
+        return call('auth.register', d, { once: true, onBusy: function (m) { st.textContent = m; } }).then(function (res) {
+          st.textContent = '';
           if (!res.ok) return showErrors(form, res);
           renderLogin(res.pending ? 'Pendaftaran berjaya. Akaun anda menunggu kelulusan Super Admin.' + (f.trialDays ? ' Percubaan percuma ' + f.trialDays + ' hari bermula pada hari akaun diluluskan.' : '') : 'Pendaftaran berjaya. ' + (f.trialDays ? 'Percubaan percuma ' + f.trialDays + ' hari bermula hari ini. ' : '') + 'Sila log masuk.' + (f.payClosed && !f.trialDays ? ' ' + PKG_WAIT : ''), 'ok');
         });
