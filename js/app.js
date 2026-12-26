@@ -905,7 +905,7 @@
   function bellTap(x) {
     if (!x.read) { x.read = true; BELL.d.unread = Math.max(0, BELL.d.unread - 1); BELL.ids[x.id] = 1; clearTimeout(BELL.timer); BELL.timer = setTimeout(bellFlush, 600); }
     bellClose(); bellDraw();
-    var r = x.route === 'notis-privasi' ? 'privasi' : x.route; if (r) go(r);
+    if (x.route) go(x.route);
   }
   function bellFlush() { var ids = Object.keys(BELL.ids); if (ids.length) bellSend({ ids: ids }, ids); }
   function bellAll() {
@@ -1245,6 +1245,7 @@
   function pageDashboard() {
     var render = function (d, salinan) {
       if (!salinan) copySave(d);
+      var tdTop = window.matchMedia('(max-width: 600px)').matches && d.role && d.role.pbkRole === 'GAB' ? todayCard(d.forms) : ''; // telefon GAB: "Sesi hari ini" di atas "Minggu ini"
       var sub = d.subscription, p = d.profile, sl = SUB_LABEL[sub.status] || [sub.status, ''];
       var yr = S.years ? S.years.options.filter(function (o) { return o.year === S.years.selected; })[0] : null;
       content((salinan ? '<p class="small muted cp-note" id="cp-note" role="status"></p>' : '') + '<section class="hero hero-t"><h1>Selamat datang, ' + esc(p.fullName) + '</h1><p class="dk">' + esc(p.schoolName) + (p.state ? ' · ' + esc(p.state) : '') +
@@ -1252,14 +1253,14 @@
         '<p class="ph hero-1"><span class="h-sch" title="' + esc(p.schoolName) + '">' + esc(UI.abbrSchool(p.schoolName)) + '</span><span class="h-rest">' + (p.state ? '\u00a0· ' + esc(p.state) : '') + ' · ' + esc(S.years ? S.years.selected : '') + (yr && yr.readOnly ? ' (baca sahaja)' : '') + '</span></p></section>' +
         noticeCards(d.notices) +
         (d.payClosed && !/^(ACTIVE|EXPIRED)$/.test(sub.status) ? '<div class="alert info pkg-wait" role="status">' + esc(PKG_WAIT) + '</div>' : '') +
-        roleTop(d.role) +
+        (tdTop ? '<div class="cards">' + tdTop + '</div>' : '') + roleTop(d.role) +
         '<div class="cards">' +
         '<div class="card">' + cardHead('menu-pakej-langganan', 'Langganan', '<span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span>') +
         (sub.endDate ? '<p class="small">' + esc(sub.packageName || '') + (sub.trial ? ' (percubaan)' : '') + ' · tamat ' + fmtDate(sub.endDate) + '</p>' : '<p class="small muted">' + (d.payClosed ? 'Menunggu pengaktifan pakej oleh pentadbir.' : 'Pilih pakej untuk mula menggunakan semua fungsi.') + '</p>') +
         '<button class="btn sm" data-go="pakej">Lihat pakej</button></div>' +
         '<div class="card">' + cardHead('menu-profil-guru', 'Profil', p.schoolLevel === 'SM' ? 'Sekolah Menengah' : 'Sekolah Rendah') +
         '<button class="btn sm" data-go="profil" aria-label="Kemas kini profil">Kemas kini</button></div>' +
-        planCard(d.annualPlan) + formCards(d.forms) + shortcutCard(d.role) + '</div>' +
+        planCard(d.annualPlan) + formCards(d.forms, !!tdTop) + shortcutCard(d.role) + '</div>' +
         (p.schoolVerification === 'UNVERIFIED' ? '<div class="alert info">Sekolah anda <b>belum disahkan</b> oleh Super Admin. Semua fungsi tetap boleh digunakan.</div>' : '') +
         '');
       if (salinan) copyNote(S.refreshing ? '' : 'Sambungan gagal.');
@@ -2028,7 +2029,7 @@
       tx('lf-days', 'Tempoh percubaan (hari)', L.trialDays, 'number', '1 hingga 30. Hanya terpakai kepada pendaftaran selepas perubahan.', ' min="1" max="30" step="1"') +
       (L.saMail === undefined ? '' : '<h3 class="h-sub">Makluman e-mel</h3>' + sw('lf-samail', L.saMail, 'E-mel pendaftaran dan bukti bayaran', 'E-mel ringkas kepada Super Admin apabila ada pendaftaran baharu atau bukti bayaran menunggu semakan. Bilangan sahaja, tanpa nama. Maksimum satu e-mel setiap 15 minit.', ['Ya', 'Tidak'])) +
       '<h3 class="h-sub">Pakej yang dijual</h3>' + (r.packages || []).filter(function (p) { return p.sellable; }).map(function (p) { return sw('lf-sale-' + p.id, p.onSale, esc(p.name), 'Apabila ditutup, harga dipaparkan sebagai "—" dan guru tidak boleh memohon pakej ini.'); }).join('') +
-      '<h3 class="h-sub">Sokongan</h3>' + tx('lf-mail', 'E-mel sokongan', L.supportEmail, 'email', 'Dipaparkan kepada guru. Memerlukan kata laluan dan kod e-mel.', ' maxlength="120"') + tx('lf-time', 'Masa jawapan', L.supportTime, 'text', 'Contoh: 1 hingga 2 hari bekerja.', ' maxlength="80"') +
+      '<h3 class="h-sub">Sokongan</h3>' + tx('lf-mail', 'E-mel sokongan', L.supportEmail, 'email', 'Dipaparkan kepada guru. Memerlukan kata laluan dan kod e-mel.', ' maxlength="120"') +
       '<h3 class="h-sub">Arahan pembayaran</h3><form id="lf-ins" novalidate><div class="form-alert hidden" role="alert"></div><div class="field"><label for="v-lf-ins">Butiran bank dan arahan</label><textarea id="v-lf-ins" rows="9" maxlength="3000">' + esc(L.instructions) + '</textarea>' +
       '<div class="hint">Butiran bank diisi di sini sahaja; ia tidak disimpan dalam repositori. Hanya guru yang mempunyai permohonan aktif boleh melihatnya. Memerlukan kata laluan dan kod e-mel.</div></div><button class="btn" type="submit">Simpan arahan</button></form></div>';
   }
@@ -2058,7 +2059,6 @@
       });
     });
     on('#lf-mail', function (v) { return save('#lf-mail', 'SUPPORT_EMAIL', v.trim(), { title: 'Tukar e-mel sokongan?', body: 'Tukar e-mel sokongan kepada "' + (v.trim() || '(kosong)') + '"? E-mel ini dipaparkan kepada semua guru.', ok: 'Ya, tukar' }, 'E-mel sokongan disimpan.'); });
-    on('#lf-time', function (v) { return save('#lf-time', 'SUPPORT_RESPONSE_TIME', v.trim(), { title: 'Tukar masa jawapan?', body: 'Tukar masa jawapan kepada "' + (v.trim() || '(kosong)') + '"?', ok: 'Ya, tukar', danger: false }, 'Masa jawapan disimpan.'); });
     on('#lf-ins', function (v) { return save('#lf-ins', 'PAYMENT_INSTRUCTIONS', v, { title: 'Simpan arahan pembayaran?', body: 'Simpan arahan pembayaran baharu? Semak nombor akaun dengan teliti: guru akan membayar ke akaun ini.', ok: 'Ya, simpan' }, 'Arahan pembayaran disimpan.'); });
   }
 
@@ -2866,25 +2866,29 @@
   function stBadge(st) { var b = FST[st] || [st, '']; return '<span class="badge ' + b[1] + '">' + esc(b[0]) + '</span>'; }
 
   // ---------- Dashboard: Sesi hari ini, Borang Draf, Liputan dirancang / dilaksanakan
-  function formCards(f) {
-    if (!f) return '';
-    var out = '';
-    if (f.canForm) {
-      out += '<div class="card fcard">' + cardHead('menu-rekod-pelaksanaan', 'Sesi hari ini', f.isCurrentYear && !(f.todaySessions === null && S.copy) ? esc(dayShort(f.today)) : '');
-      if (!f.isCurrentYear) out += '<p class="small muted">Pilih tahun semasa untuk melihat sesi hari ini.</p>';
-      else {
-        if (f.todaySessions === null && S.copy) out += '<p class="small muted">Jadual hari ini sedang dikemas kini…</p>'; // salinan hari lain
-        else if (!f.todaySessions || !f.todaySessions.length) {
-          out += '<p class="small">' + (f.classCount ? 'Tiada sesi dijadualkan hari ini.' : 'Belum ada kelas. Cipta kelas dan jadual sesi dahulu.') + '</p>' + (f.classCount ? '' : '<button class="btn sm" data-go="kelas">Pengurusan Kelas</button>');
-        } else {
-          out += f.todaySessions.map(function (x) {
-            return '<div class="pc-row"><div class="pc-top"><b>' + esc(x.label) + '</b><span class="small muted">' + esc(x.time) + (x.practice ? ' · ' + esc(x.practice) : '') + '</span>' +
-              (x.form ? '<span class="pc-n">' + stBadge(x.form.status) + '</span>' : '') + '</div>' +
-              (x.form ? '<button class="btn sm" data-form="' + esc(x.form.id) + '">Buka borang</button>' : '<button class="btn primary sm" data-newform="' + esc(x.classId) + '">Isi borang</button>') + '</div>';
-          }).join('');
-        }
+  function todayCard(f) {
+    if (!f || !f.canForm) return '';
+    var out = '<div class="card fcard">' + cardHead('menu-rekod-pelaksanaan', 'Sesi hari ini', f.isCurrentYear && !(f.todaySessions === null && S.copy) ? esc(dayShort(f.today)) : '');
+    if (!f.isCurrentYear) out += '<p class="small muted">Pilih tahun semasa untuk melihat sesi hari ini.</p>';
+    else {
+      if (f.todaySessions === null && S.copy) out += '<p class="small muted">Jadual hari ini sedang dikemas kini…</p>'; // salinan hari lain
+      else if (!f.todaySessions || !f.todaySessions.length) {
+        out += '<p class="small">' + (f.classCount ? 'Tiada sesi dijadualkan hari ini.' : 'Belum ada kelas. Cipta kelas dan jadual sesi dahulu.') + '</p>' + (f.classCount ? '' : '<button class="btn sm" data-go="kelas">Pengurusan Kelas</button>');
+      } else {
+        out += f.todaySessions.map(function (x) {
+          return '<div class="pc-row"><div class="pc-top"><b>' + esc(x.label) + '</b><span class="small muted">' + esc(x.time) + (x.practice ? ' · ' + esc(x.practice) : '') + '</span>' +
+            (x.form ? '<span class="pc-n">' + stBadge(x.form.status) + '</span>' : '') + '</div>' +
+            (x.form ? '<button class="btn sm" data-form="' + esc(x.form.id) + '">Buka borang</button>' : '<button class="btn primary sm" data-newform="' + esc(x.classId) + '">Isi borang</button>') + '</div>';
+        }).join('');
       }
-      out += '</div>';
+    }
+    out += '</div>';
+    return out;
+  }
+  function formCards(f, noToday) {
+    if (!f) return '';
+    var out = noToday ? '' : todayCard(f);
+    if (f.canForm) {
       out += '<div class="card fcard">' + cardHead('menu-rekod-pelaksanaan', 'Borang draf', '<b>' + f.drafts.count + '</b>') + (f.drafts.count ?
         f.drafts.items.map(function (x) { return '<div class="pc-row"><button class="linkbtn" data-form="' + esc(x.id) + '">' + esc(dateMs(x.date)) + ' · ' + esc(x.label) + ' · ' + esc(x.practice) + (x.amend ? ' (pindaan)' : '') + '</button></div>'; }).join('')
         : '<p class="small muted">Tiada borang Draf.</p>') + '<button class="btn sm" data-go="borang">Senarai borang</button></div>';
@@ -4222,7 +4226,7 @@
     if (!steps || !steps.length) return '';
     // Markup asal dikekalkan: jadual ini turut dicetak dalam Panduan Aktiviti (cetakan tidak berubah, 5B). Kad mudah alih melalui CSS skrin.
     return '<div class="tablewrap"><table class="tbl bk-steps"><thead><tr><th>Fasa</th><th>Minit</th><th>Langkah</th></tr></thead><tbody>' + steps.map(function (s) {
-      return '<tr><td>' + escI(PHASE_LBL[s.phase] || s.phase) + (s.label && s.label !== PHASE_LBL[s.phase] ? '<br><span class="small muted">' + escI(s.label) + '</span>' : '') + '</td><td data-l="Minit">' + escI(s.minutes) + '</td><td class="pre">' + escI(s.text) + '</td></tr>';
+      return '<tr><td>' + escI(s.label || PHASE_LBL[s.phase] || s.phase) + '</td><td data-l="Minit">' + escI(s.minutes) + '</td><td class="pre">' + escI(s.text) + '</td></tr>';
     }).join('') + '</tbody></table></div>';
   }
   function situationsHtml(sits) {
