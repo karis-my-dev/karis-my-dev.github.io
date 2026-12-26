@@ -905,7 +905,7 @@
   function bellTap(x) {
     if (!x.read) { x.read = true; BELL.d.unread = Math.max(0, BELL.d.unread - 1); BELL.ids[x.id] = 1; clearTimeout(BELL.timer); BELL.timer = setTimeout(bellFlush, 600); }
     bellClose(); bellDraw();
-    if (x.route) go(x.route);
+    var r = x.route === 'notis-privasi' ? 'privasi' : x.route; if (r) go(r); // item daripada pelayan sebelum 27 Dis 2026
   }
   function bellFlush() { var ids = Object.keys(BELL.ids); if (ids.length) bellSend({ ids: ids }, ids); }
   function bellAll() {
