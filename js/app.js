@@ -3097,7 +3097,7 @@
   function smIn(id, st) { return SM.d.students.filter(function (x) { return x.c === id && (!st || x.s === st); }); }
   function smClsOpts(all) { return SM.d.classes.filter(function (k) { return all || k.status === 'ACTIVE'; }).map(function (k) { return { value: k.id, label: k.label + (k.status === 'ARCHIVED' ? ' (diarkib)' : '') }; }); }
   function smSort(a) { return a.slice().sort(function (x, y) { return x.n.localeCompare(y.n, 'ms', { numeric: true }); }); }
-  var STU_HINT = 'Gunakan nama panggilan atau kod. Jangan masukkan nombor MyKid, alamat, telefon atau maklumat kesihatan.';
+  var STU_HINT = 'Nama penuh, nama panggilan atau kod. Jangan masukkan nombor MyKid, alamat, telefon atau maklumat kesihatan.';
 
   PAGES['senarai-murid'] = function (m) { SM.m = m || SM.m; if (m && m.state === 'LOCKED') return PAGES.modul(m); smLoad(); };
   function smAck() {
@@ -3195,7 +3195,7 @@
   function smModal(x) {
     var again = false;
     openModal('<h2>' + (x ? 'Tukar nama atau kelas' : 'Tambah murid') + '</h2><form id="smf" novalidate><div class="form-alert hidden" role="alert"></div>' +
-      field({ name: 'name', label: 'Nama, nama panggilan atau kod', value: x ? x.n : '', hint: STU_HINT, required: true, autocomplete: 'off', extra: ' maxlength="100"' }) +
+      field({ name: 'name', label: 'Nama murid', value: x ? x.n : '', hint: STU_HINT, required: true, autocomplete: 'off', extra: ' maxlength="100"' }) +
       field({ name: 'classId', label: 'Kelas', type: 'select', value: x ? x.c : SM.cls, options: smClsOpts(false).concat(x && smCls(x.c) && smCls(x.c).status !== 'ACTIVE' ? [{ value: x.c, label: smCls(x.c).label + ' (diarkib)' }] : []) }) +
       '<div class="modal-actions"><button type="button" class="btn" id="smx">Batal</button><button type="submit" class="btn primary">Simpan</button></div></form>');
     $('#smx').onclick = closeModal;
