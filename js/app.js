@@ -71,7 +71,7 @@
   // IndexedDB atau cache service worker. Dikosongkan apabila token bertukar; selepas tulisan, senarai yang terjejas dibuang (P2, rcDrop).
   // Skrin yang pernah dibuka dipaparkan serta-merta, kemudian disemak semula di latar (stale-while-revalidate).
   var RC_READ = {};
-  ['dashboard.load', 'class.list', 'student.list', 'form.list', 'plan.load', 'catalog.load', 'bank.act.list', 'bank.ws.list', 'sub.load', 'profile.load',
+  ['dashboard.load', 'class.list', 'student.list', 'obs.list', 'obs.history', 'obs.unseen', 'form.list', 'plan.load', 'catalog.load', 'bank.act.list', 'bank.ws.list', 'sub.load', 'profile.load',
     'school.load', 'admin.dashboard', 'admin.teachers', 'admin.payments', 'admin.audit', 'admin.settings', 'admin.schools',
     'admin.catalogStatus', 'admin.content.list', 'admin.retention'].forEach(function (a) { RC_READ[a] = true; });
   var RC = { tok: null, map: {}, gen: 0, reval: 0, fly: {} }, RC_MAX = 2000000; // P2: had memori 2 MB; entri paling lama tidak digunakan dibuang
@@ -94,10 +94,10 @@
   /** Selepas tulisan: buang respons bercache yang terjejas (P2). Bank → senarai bank sahaja; murid → senarai murid sahaja; kelas, borang dan rancangan → semua
    *  kecuali bank; tindakan lain (profil, tahun, pakej, SA) atau tidak diketahui → semua. Katalog (data rujukan) kekal. */
   function rcDrop(action) {
-    var g = (/^(bank|student|class|form|plan)\./.exec(action || '') || [])[1];
+    var g = (/^(bank|student|obs|class|form|plan)\./.exec(action || '') || [])[1];
     RC.gen++; PP = {};
     Object.keys(RC.map).forEach(function (k) {
-      var bank = k.indexOf('bank.') === 0, hit = g === 'bank' ? bank : g === 'student' ? k.indexOf('student.') === 0 : g ? !bank : true;
+      var bank = k.indexOf('bank.') === 0, hit = g === 'bank' ? bank : g === 'student' ? /^(student|obs)\./.test(k) : g === 'obs' ? k.indexOf('obs.') === 0 : g ? !bank : true;
       if (hit && k.indexOf('catalog.load|') !== 0) delete RC.map[k];
     });
   }
@@ -141,7 +141,7 @@
   /** Skrin sedang disunting atau dialog terbuka: jangan lukis semula (data baharu digunakan pada lawatan seterusnya). */
   function pageBusy() {
     var a = document.activeElement, c = $('#content');
-    return RT.dirty || BF.dirty || !!($('#modal-root') && $('#modal-root').firstChild) || !!$('.ui-confirm') || !!$('.sens-dlg') || !!$('#bell-panel') ||
+    return RT.dirty || BF.dirty || OB.dirty || OB.saving || !!($('#modal-root') && $('#modal-root').firstChild) || !!$('.ui-confirm') || !!$('.sens-dlg') || !!$('#bell-panel') ||
       !!(a && c && c.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
   }
   function rerender() {
@@ -415,15 +415,16 @@
     endSession(k ? 'Akaun lain telah log masuk pada peranti ini.' : 'Anda telah log keluar.', 'info');
   });
   /** PD-P-9: sesi kekal tidak log keluar selepas 60 minit tidak aktif, tetapi nama murid dibuang daripada memori dan skrin. */
-  function hasStudents() { return !!SM.d || Object.keys(RC.map).some(function (k) { return k.indexOf('student.') === 0; }); }
+  function hasStudents() { return !!SM.d || !!OB.f || Object.keys(RC.map).some(function (k) { return /^(student|obs)\./.test(k); }); }
   function purgeStudents() {
-    Object.keys(RC.map).forEach(function (k) { if (k.indexOf('student.') === 0) delete RC.map[k]; });
+    Object.keys(RC.map).forEach(function (k) { if (/^(student|obs)\./.test(k)) delete RC.map[k]; });
+    var hilang = OB.dirty; OB.f = null; OB.L = null; OB.dirty = false; OB.saving = false; // 9B: tanda dan catatan turut dibuang
     RC.gen++; PP = {}; SM.d = null; SM.q = ''; SM.id = '';
     var pr = $('#print-root'); if (pr) pr.innerHTML = '';
-    if (S.route !== 'senarai-murid' && S.route !== 'profil-murid') return;
+    if (STU_PAGES.indexOf(S.route) < 0) return;
     closeModal(); S.pageSeq++;
-    content('<div class="section empty" id="sm-purged">' + icon('menu-senarai-murid') + '<h2>Senarai murid disembunyikan</h2><p class="muted">KARIS tidak digunakan selama 60 minit, jadi nama murid dibuang daripada skrin ini.</p><button class="btn primary" type="button" id="sm-again">Muat semula</button></div>');
-    $('#sm-again').onclick = function () { go('senarai-murid'); };
+    content('<div class="section empty" id="sm-purged">' + icon('menu-senarai-murid') + '<h2>' + (/^(senarai|profil)-murid$/.test(S.route) ? 'Senarai murid disembunyikan' : 'Pemerhatian disembunyikan') + '</h2><p class="muted">KARIS tidak digunakan selama 60 minit, jadi nama murid dibuang daripada skrin ini.' + (hilang ? ' Tanda dan catatan yang belum disimpan turut dibuang.' : '') + '</p><button class="btn primary" type="button" id="sm-again">Muat semula</button></div>');
+    $('#sm-again').onclick = function () { go(S.route === 'profil-murid' || S.route === 'pemerhatian-isi' ? CHILD[S.route] : S.route); };
   }
   /** Aktiviti pengguna. Tempoh tidak aktif disemak SEBELUM masa ditetapkan semula (peranti yang baru bangun daripada tidur). */
   function touch(viaCall) {
@@ -431,7 +432,7 @@
     if (lama && !S.keep && !viaCall) { logout(true); return true; }
     S.lastAct = Date.now();
     if (!lama || !S.keep || !hasStudents()) return false;
-    var murid = S.route === 'senarai-murid' || S.route === 'profil-murid'; purgeStudents(); return murid;
+    var murid = STU_PAGES.indexOf(S.route) >= 0; purgeStudents(); return murid;
   }
   function idleTick() {
     if (!S.token || Date.now() - S.lastAct <= S.idleMin * 60000) return;
@@ -748,13 +749,14 @@
     var k = lsGet(DEV_KEEP); if (k && k.t === S.token) devWipe(); // sesi tab lain (akaun lain) tidak disentuh
     bellReset(); $all('.sens-dlg').forEach(function (x) { x.remove(); });
     S.token = null; S.me = null; S.keep = false; S.copy = null; S.dash = null; S.kh = ''; S.boot = null; S.refreshing = null; store('karis.t', null);
-    RC.map = {}; RC.fly = {}; PP = {}; RC.tok = null; RC.gen++; SM.d = null; SM.q = ''; SM.id = '';
+    RC.map = {}; RC.fly = {}; PP = {}; RC.tok = null; RC.gen++; SM.d = null; SM.q = ''; SM.id = ''; OB.req = null; OB.f = null; OB.L = null; OB.dirty = false; OB.saving = false;
     var pr = $('#print-root'); if (pr) pr.innerHTML = '';
     renderLogin(msg, kind || 'info');
   }
   function logout(auto) {
     if (!S.token) return renderLogin();
     // PD-5C-1: tulisan latar belum selesai → amaran sebelum log keluar (log keluar automatik menunggu tulisan selesai).
+    if (auto !== true && OB.dirty && !OB.saving) return UI.confirm({ title: 'Pemerhatian belum disimpan', body: 'Tanda dan catatan yang belum disimpan akan hilang.', ok: 'Log keluar juga' }).then(function (ok) { if (ok) { OB.dirty = false; logout(); } });
     if (WQ.pending) {
       if (auto === true) return whenIdle().then(function () { logout(true); });
       return UI.confirm({ title: 'Perubahan masih disimpan', body: 'Ada perubahan yang belum selesai disimpan. Jika anda log keluar sekarang, perubahan itu mungkin tidak disimpan.', ok: 'Log keluar juga' })
@@ -1134,10 +1136,10 @@
   function setYear(y) {
     y = Number(y);
     if (!S.years || y === S.years.selected) return Promise.resolve(true);
-    if ((S.route === 'rancangan-tahunan' && RT.dirty) || (S.route === 'borang-isi' && BF.dirty)) {
+    if ((S.route === 'rancangan-tahunan' && RT.dirty) || (S.route === 'borang-isi' && BF.dirty) || (S.route === 'pemerhatian-isi' && OB.dirty)) {
       return UI.confirm({ title: 'Perubahan belum disimpan', body: 'Perubahan belum disimpan akan hilang jika tahun ditukar.', ok: 'Teruskan' }).then(function (ok) {
         if (!ok) return false;
-        RT.dirty = false; BF.dirty = false; return setYear(y);
+        RT.dirty = false; BF.dirty = false; OB.dirty = false; return setYear(y);
       });
     }
     return call('year.select', { year: y }, { write: true }).then(function (res) {
@@ -1149,9 +1151,10 @@
       var r = S.route;
       if (r === 'kelas-jadual') go('kelas');
       else if (r === 'borang-isi') go('borang');
+      else if (r === 'pemerhatian-isi') go(OB.req && OB.req.type === 'I' ? 'pemerhatian-individu' : 'pemerhatian-berkumpulan');
       else if (r === 'bank-aktiviti-butiran' || r === 'bank-aktiviti-borang') go('bank-aktiviti');
       else if (r === 'bank-lk-butiran' || r === 'bank-lk-borang') go('bank-lembaran-kerja');
-      else if (['dashboard', 'rancangan-tahunan', 'kelas', 'borang', 'profil', 'bank-aktiviti', 'bank-lembaran-kerja', 'senarai-murid', 'profil-murid'].indexOf(r) >= 0) go(r);
+      else if (['dashboard', 'rancangan-tahunan', 'kelas', 'borang', 'profil', 'bank-aktiviti', 'bank-lembaran-kerja', 'senarai-murid', 'profil-murid', 'pemerhatian-berkumpulan', 'pemerhatian-individu', 'sejarah-rekod-murid'].indexOf(r) >= 0) go(r);
       return true;
     });
   }
@@ -1176,7 +1179,7 @@
   // ------------------------------------------------------------ Penghala halaman
   var PAGES = {};
   // 6C-C2: halaman anak → butang kembali pelayar/telefon kembali ke senarai induk.
-  var CHILD = { 'borang-isi': 'borang', 'bank-aktiviti-butiran': 'bank-aktiviti', 'bank-lk-butiran': 'bank-lembaran-kerja', 'bank-aktiviti-borang': 'bank-aktiviti', 'bank-lk-borang': 'bank-lembaran-kerja', 'profil-murid': 'senarai-murid' };
+  var CHILD = { 'borang-isi': 'borang', 'bank-aktiviti-butiran': 'bank-aktiviti', 'bank-lk-butiran': 'bank-lembaran-kerja', 'bank-aktiviti-borang': 'bank-aktiviti', 'bank-lk-borang': 'bank-lembaran-kerja', 'profil-murid': 'senarai-murid', 'pemerhatian-isi': 'pemerhatian-berkumpulan' };
   var popSkip = false;
   function histChild() { return !!(history.state && history.state.karisChild); }
   function histSync(route) {
@@ -1192,10 +1195,11 @@
   function go(route, initial, force) {
     if (route === 'sa-akan-datang/tetapan') route = 'sa-tetapan'; // NAV DEV lama (Setup sebelum Iterasi 1B)
     var dirtyMsg = S.route === 'rancangan-tahunan' && route !== S.route && RT.dirty ? 'Perubahan Rancangan Tahunan belum disimpan akan hilang.'
-      : S.route === 'borang-isi' && route !== S.route && BF.dirty ? 'Perubahan borang belum disimpan akan hilang.' : '';
+      : S.route === 'borang-isi' && route !== S.route && BF.dirty ? 'Perubahan borang belum disimpan akan hilang.'
+      : S.route === 'pemerhatian-isi' && route !== S.route && OB.dirty && !OB.saving ? 'Tanda dan catatan yang belum disimpan akan hilang.' : '';
     if (dirtyMsg) {
       UI.confirm({ title: 'Perubahan belum disimpan', body: dirtyMsg, ok: 'Tinggalkan halaman' }).then(function (ok) {
-        if (ok) { RT.dirty = false; BF.dirty = false; go(route, initial); }
+        if (ok) { RT.dirty = false; BF.dirty = false; OB.dirty = false; go(route, initial); }
         else if (CHILD[S.route] && !histChild()) { try { history.pushState({ karisChild: S.route }, ''); } catch (e) { /* abai */ } }
       });
       return;
@@ -1209,6 +1213,7 @@
     }
     if (S.route === 'rancangan-tahunan') RT.dirty = false;
     if (S.route === 'borang-isi') BF.dirty = false;
+    if (S.route === 'pemerhatian-isi') { OB.dirty = false; if (route !== S.route) OB.f = null; }
     if (!initial && S.route && !CHILD[route] && updReload(route)) return; // versi baharu sedia: buka skrin ini dengan versi baharu
     S.route = route; S.pageSeq++;
     histSync(route);
@@ -1260,10 +1265,10 @@
         '<button class="btn sm" data-go="pakej">Lihat pakej</button></div>' +
         '<div class="card">' + cardHead('menu-profil-guru', 'Profil', p.schoolLevel === 'SM' ? 'Sekolah Menengah' : 'Sekolah Rendah') +
         '<button class="btn sm" data-go="profil" aria-label="Kemas kini profil">Kemas kini</button></div>' +
-        planCard(d.annualPlan) + formCards(d.forms, !!tdTop) + shortcutCard(d.role) + '</div>' +
+        planCard(d.annualPlan) + formCards(d.forms, !!tdTop) + (salinan ? '' : obCardHtml(sub)) + shortcutCard(d.role) + '</div>' +
         (p.schoolVerification === 'UNVERIFIED' ? '<div class="alert info">Sekolah anda <b>belum disahkan</b> oleh Super Admin. Semua fungsi tetap boleh digunakan.</div>' : '') +
         '');
-      if (salinan) copyNote(S.refreshing ? '' : 'Sambungan gagal.');
+      if (salinan) copyNote(S.refreshing ? '' : 'Sambungan gagal.'); else obCardLoad();
       bindFormCards();
       bindRoleBlock(d.role);
       bindNoticeCards();
@@ -3300,14 +3305,258 @@
       var all = smSort(d.students.filter(function (y) { return y.s === 'ACTIVE'; }));
       content('<div class="section"><h2>Pilih murid</h2>' + (all.length ? '<div class="toolbar"><label class="sm-f" for="pm-c"><span class="small muted">Kelas</span><select id="pm-c">' + smClsOpts(true).map(function (o) { return '<option value="' + esc(o.value) + '"' + (o.value === SM.cls ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') + '</select></label></div><div id="pm-l"></div>'
         : '<p class="muted">Belum ada murid bagi ' + d.year + '.</p><button class="btn primary" data-go="senarai-murid">Senarai Murid</button>') + '</div>'); bindGo();
-      if (all.length) { var ls = function () { $('#pm-l').innerHTML = UI.table({ caption: 'Pilih murid', empty: 'Tiada murid aktif dalam kelas ini.', rows: all.filter(function (y) { return y.c === SM.cls; }), label: function (y) { return y.n; }, primary: function (y) { SM.id = y.id; spRender(); }, mob: function (y) { return { t: esc(y.n), s: [] }; }, cols: [{ label: 'Nama', html: function (y) { return esc(y.n); } }] }); }; ls(); $('#pm-c').onchange = function () { SM.cls = this.value; ls(); }; }
+      if (all.length) { var ls = function () { $('#pm-l').innerHTML = UI.table({ caption: 'Pilih murid', empty: 'Tiada murid aktif dalam kelas ini.', rows: all.filter(function (y) { return y.c === SM.cls; }), label: function (y) { return y.n; }, primary: smOpen, mob: function (y) { return { t: esc(y.n), s: [] }; }, cols: [{ label: 'Nama', html: function (y) { return esc(y.n); } }] }); }; ls(); $('#pm-c').onchange = function () { SM.cls = this.value; ls(); }; }
       return;
     }
     var k = smCls(x.c), lock = function (t, s) { return '<div class="section sm-lock"><h2>' + icon('util-kunci') + ' ' + t + '</h2><p class="muted">' + s + '</p><p><span class="badge">Akan datang</span></p></div>'; };
     content('<div class="section"><div class="toolbar"><h2 class="flex1">' + esc(x.n) + (x.s === 'ARCHIVED' ? ' <span class="badge">Diarkib</span>' : '') + '</h2><button class="btn sm" data-go="senarai-murid">Senarai Murid</button>' + UI.menu(smActs(x), x.n) + '</div>' +
       '<dl class="kv"><dt>Kelas</dt><dd>' + esc(k ? k.label : '—') + '</dd><dt>Tahun</dt><dd>' + d.year + '</dd><dt>Dipadam pada</dt><dd>' + esc(d.purgeDate) + '</dd></dl></div>' +
-      lock('Sejarah pemerhatian', 'Pemerhatian mengikut elemen dan tarikh. Untuk pakej Premium.') + lock('Rumusan individu', 'Draf rumusan daripada rekod pemerhatian anda. Untuk pakej Premium.'));
-    bindGo();
+      (obOpen('STUDENT_HISTORY') ? '<div class="section"><div class="toolbar"><h2 class="flex1">Sejarah pemerhatian</h2><button type="button" class="btn primary sm" id="ob-add" hidden>+ Rekod pemerhatian</button></div><div id="ob-his">' + UI.skeleton(2) + '</div></div>'
+        : lock('Sejarah pemerhatian', 'Pemerhatian mengikut elemen dan tarikh. Untuk pakej Premium.')) + lock('Rumusan individu', 'Draf rumusan daripada rekod pemerhatian anda. Untuk pakej Premium.'));
+    bindGo(); obHistory(x);
+  }
+
+  // ------------------------------------------------------------ Iterasi 9B: pemerhatian murid (pakej Premium)
+  // Nama, tanda dan catatan berada dalam memori halaman sahaja: tidak ditulis ke peranti, dan dibuang selepas 60 minit tidak digunakan (purgeStudents).
+  // Setiap simpanan menunggu pelayan (PD-9-23); jika gagal, semua tanda dan catatan kekal pada skrin.
+  var OBM = { D: ['✓', 'Diperhatikan', 'ok'], B: ['○', 'Belum diperhatikan', 'warn'], T: ['?', 'Tidak dapat ditentukan', ''] }, OBS_NONE = 'Belum mempunyai pemerhatian yang mencukupi';
+  var OB = { req: null, f: null, L: null, P: {}, E: {}, dirty: false, saving: false, m: {} };
+  /** Skrin yang memaparkan nama murid. */
+  var STU_PAGES = ['senarai-murid', 'profil-murid', 'pemerhatian-berkumpulan', 'pemerhatian-individu', 'pemerhatian-isi', 'sejarah-rekod-murid'];
+  window.addEventListener('beforeunload', function (e) { if (S.route === 'pemerhatian-isi' && OB.dirty) { e.preventDefault(); e.returnValue = ''; } });
+  function obOpen(key) { return S.nav.some(function (m) { return m.key === key && m.state === 'OPEN'; }); }
+  function obBadge(m) { var x = OBM[m] || ['', m, '']; return '<span class="badge ob-b ' + x[2] + '"><span aria-hidden="true">' + x[0] + '</span> ' + x[1] + '</span>'; }
+  function obText(code) { return (OB.P[code] || {}).text || ''; }
+  function obCat(level) {
+    return call('catalog.load', { level: level }).then(function (r) {
+      if (!r.ok) return r;
+      r.practices.forEach(function (x) { OB.P[x.code] = Object.assign({ level: level }, x); }); r.elements.forEach(function (x) { OB.E[x.code] = tcase(x.name); }); return r;
+    });
+  }
+  /** Peraturan yang sama seperti pelayan (obsNoteError_). */
+  function obNoteErr(n) {
+    if (n.length > 300) return 'Catatan melebihi 300 aksara.';
+    if (/[^\s@]+@[^\s@]+/.test(n)) return 'Catatan mengandungi e-mel. Buang e-mel itu.';
+    if (/\d(?:[\s\-\/.]?\d){8,}/.test(n.replace(/\b\d{1,2}([\/.\-])\d{1,2}\1\d{2,4}\b/g, '#'))) return 'Catatan mengandungi nombor kad pengenalan atau telefon. Buang nombor itu.';
+    return '';
+  }
+  var OB_WARN = [[/\b(sakit|penyakit|asma|autis\w*|adhd|oku|disleksia|epilepsi|ubat|klinik|hospital|doktor|kemurungan|depresi|kaunseling)\b/i, 'maklumat kesihatan'],
+    [/\b(cerai|bercerai|penceraian|ibu tunggal|bapa tunggal|yatim|miskin|penjara|keluarga|ibu ?bapa|penjaga)\b/i, 'maklumat keluarga'],
+    [/\b(ponteng|gaduh|bergaduh|buli|membuli|rotan|gantung sekolah|merokok|rokok|vape|curi|mencuri|disiplin)\b/i, 'maklumat disiplin'],
+    [/\b(malas|bermasalah|nakal|degil|bodoh|lembap|biadab|tiada karakter)\b/i, 'label']];
+  var OB_NAME_SKIP = /^(bin|binti|anak|muhammad|muhamad|mohammad|mohamad|mohd|ahmad|abdul|abdullah|nur|nurul|siti|noor|murid|contoh|rekaan|kelas)$/i;
+  /** Amaran lembut sahaja (FR-PMH-05): guru boleh terus menyimpan. */
+  function obNoteWarn(n, names) {
+    var w = OB_WARN.filter(function (x) { return x[0].test(n); }).map(function (x) { return x[1]; }), kata = {};
+    (n.toLowerCase().match(/[^\s.,;:!?()"“”]+/g) || []).forEach(function (t) { kata[t] = 1; });
+    var ada = (names || []).some(function (x) { return x.toLowerCase().split(/\s+/).some(function (t) { return t.length > 2 && !OB_NAME_SKIP.test(t) && !/^\d+$/.test(t) && kata[t]; }); });
+    var out = [];
+    if (w.length) out.push('Catatan mungkin mengandungi ' + w.join(' dan ') + '. Tulis tingkah laku yang dilihat sahaja.');
+    if (ada) out.push('Catatan mungkin mengandungi nama murid. Elakkan nama dalam catatan.');
+    return out;
+  }
+
+  // ---------- Senarai pemerhatian (satu kelas)
+  PAGES['pemerhatian-berkumpulan'] = function (m) { obPage(m, 'G'); };
+  PAGES['pemerhatian-individu'] = function (m) { obPage(m, 'I'); };
+  function obPage(m, type) {
+    OB.m[type] = m || OB.m[type]; if (m && m.state === 'LOCKED') return PAGES.modul(m);
+    SM.m = OB.m[type]; smLoad(function () { if (!SM.d.ack) return smAck(); obList(type); });
+  }
+  function obLevel(k) { return k && /^Tingkatan/.test(k.gradeLabel) ? 'SM' : 'SR'; }
+  function obLoad(clsId) { // senarai kelas dan katalog serentak
+    var k = smCls(clsId);
+    return Promise.all([call('obs.list', { year: SM.d.year, classId: clsId }), obCat(obLevel(k))]).then(function (r) { var bad = r.filter(function (x) { return !x.ok; })[0]; if (!bad) OB.L = r[0]; return bad || r[0]; });
+  }
+  function obNotes(L) {
+    return (L.readOnly ? '<div class="alert info">Tahun lepas: baca sahaja.</div>' : '') + (!L.entitled ? '<div class="alert warn">Pakej semasa anda tidak merangkumi pemerhatian. Anda boleh melihat dan memadam rekod, tetapi tidak boleh menambah atau membetulkan.</div>' : '');
+  }
+  function obList(type) {
+    var d = SM.d, k = smCls(SM.cls), G = type === 'G';
+    if (!k) { content('<div class="section empty">' + icon('menu-pengurusan-kelas') + '<h2>Belum ada kelas bagi ' + d.year + '</h2><p class="muted">Cipta kelas dan tambah murid dahulu.</p>' + (d.readOnly ? '' : '<button class="btn primary" data-go="kelas">Pengurusan Kelas</button>') + '</div>'); return bindGo(); }
+    var kepala = function (btn) { return '<div class="section"><div class="toolbar sm-bar"><label class="sm-f" for="ob-cls"><span class="small muted">Kelas</span><select id="ob-cls">' +
+      smClsOpts(true).map(function (o) { return '<option value="' + esc(o.value) + '"' + (o.value === k.id ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') + '</select></label><span class="flex1"></span><span class="acts">' + btn + '</span></div>'; };
+    var tukar = function () { $('#ob-cls').onchange = function () { SM.cls = this.value; this.blur(); obList(type); }; };
+    content(kepala('') + '<div id="ob-l">' + UI.skeleton(3) + '</div></div>'); tukar();
+    var seq = S.pageSeq, id = k.id;
+    obLoad(id).then(function (L) {
+      if (seq !== S.pageSeq || SM.cls !== id) return;
+      if (!L.ok) return L.code === 'ENTITLEMENT' ? lockedPage(OB.m[type], L) : errorBox(L);
+      var n = smIn(id, 'ACTIVE').length, rows = (G ? L.group : L.single).slice().sort(function (a, b) { return b.on.localeCompare(a.on); });
+      content(obNotes(L) + kepala(L.canWrite && n ? '<button class="btn primary" id="ob-new">+ Rekod pemerhatian</button>' : '') + '<div id="ob-l"></div>' +
+        '<p class="small muted sm-foot">' + rows.length + ' rekod dalam ' + esc(k.label) + ' bagi ' + L.year + '. Murid yang tidak ditanda tidak direkodkan.</p></div>'); tukar();
+      var nama = function (r) { return smName(r.s); }, ringkas = function (r) { return ['D', 'B', 'T'].filter(function (m) { return r.n[m]; }).map(function (m) { return r.n[m] + ' ' + OBM[m][1]; }).join(' · '); };
+      $('#ob-l').innerHTML = UI.table({ caption: G ? 'Pemerhatian berkumpulan' : 'Pemerhatian individu', rows: rows, cls: 'ob-tbl', label: function (r) { return dateMs(r.on) + (G ? '' : ' ' + nama(r)); },
+        empty: !n ? 'Kelas ini belum mempunyai murid aktif. Tambah murid dalam Senarai Murid dahulu.' : 'Belum ada pemerhatian bagi kelas ini.' + (L.canWrite ? ' Tekan "Rekod pemerhatian" untuk bermula.' : ''),
+        primary: function (r) { obGo({ type: type, id: r.id }); }, mob: function (r) { return { t: G ? esc(dateMs(r.on)) : esc(nama(r)), s: [G ? esc(ringkas(r)) : esc(dateMs(r.on)), esc(obText(r.p))], b: G ? '' : obBadge(r.m) }; },
+        cols: [{ label: 'Tarikh', w: 12, html: function (r) { return esc(dateMs(r.on)); } }].concat(G ? [] : [{ label: 'Murid', w: 25, html: function (r) { return esc(nama(r)); } }], [
+          { label: 'Amalan', html: function (r) { return '<span class="pcode">' + esc(r.p) + '</span> ' + esc(obText(r.p)); } },
+          { label: G ? 'Tanda' : 'Status', w: 20, html: function (r) { return G ? esc(ringkas(r)) : obBadge(r.m); } }]),
+        actions: function (r) { return [{ label: L.canWrite ? 'Buka dan betulkan' : 'Buka', run: function () { obGo({ type: type, id: r.id }); } }, L.readOnly ? null : { label: 'Padam pemerhatian', risky: true, run: function () { obDelete({ id: r.id, v: r.v, on: r.on, p: r.p }); } }]; } });
+      if ($('#ob-new')) $('#ob-new').onclick = function () { obGo({ type: type, classId: id }); };
+    });
+  }
+  function smName(id) { var x = SM.d.students.filter(function (y) { return y.id === id; })[0]; return x ? x.n : 'Murid tiada dalam senarai'; }
+  function obBack(q) { return q.back || (q.type === 'I' ? 'pemerhatian-individu' : 'pemerhatian-berkumpulan'); }
+  function obGo(q) { OB.req = q; OB.f = null; OB.dirty = false; CHILD['pemerhatian-isi'] = obBack(q); if (S.route === 'pemerhatian-isi') { S.pageSeq++; return PAGES['pemerhatian-isi'](); } go('pemerhatian-isi'); }
+  /** PD-9-28: Ya/Batal; tidak optimistik. */
+  function obDelete(r, after) {
+    openModal('<h2>Padam pemerhatian?</h2><form id="obd" novalidate><div class="form-alert hidden" role="alert"></div><p>Padam pemerhatian <b>' + esc(dateMs(r.on)) + '</b>: ' + esc(obText(r.p) || r.p) + '</p><p>Semua tanda, catatan dan pembetulannya turut dipadam. Tindakan ini tidak boleh dibatalkan.</p>' +
+      '<div class="modal-actions"><button type="button" class="btn" id="obdx">Batal</button><button type="submit" class="btn danger">Ya, padam</button></div></form>');
+    $('#obdx').onclick = closeModal; $('#obdx').focus();
+    onSubmit($('#obd'), function (v, form) {
+      $('#obdx').disabled = true;
+      return call('obs.delete', { year: SM.d.year, id: r.id, baseVersion: r.v }, { write: true }).then(function (x) {
+        if (!x.ok) { $('#obdx').disabled = false; return showErrors(form, x); }
+        closeModal(); toast('Pemerhatian dipadam.'); if (after) return after(); S.pageSeq++; pageOf(S.route).fn(pageOf(S.route).m);
+      });
+    });
+  }
+
+  // ---------- Rekod atau betulkan satu pemerhatian
+  PAGES['pemerhatian-isi'] = function () {
+    var q = OB.req; if (!q) return go('pemerhatian-berkumpulan');
+    $('#pagetitle').textContent = q.type === 'I' ? 'Pemerhatian Individu' : 'Pemerhatian Berkumpulan';
+    smLoad(function () {
+      if (!SM.d.ack) return smAck();
+      var get = q.id ? call('obs.get', { year: SM.d.year, id: q.id }) : Promise.resolve({ ok: true }), st = q.studentId && SM.d.students.filter(function (x) { return x.id === q.studentId; })[0];
+      get.then(function (r) {
+        if (!r.ok) return errorBox(r);
+        var cid = q.id ? r.classId : st ? st.c : q.classId; if (smCls(cid)) SM.cls = cid;
+        return obLoad(cid).then(function (L) {
+          if (!L.ok) return L.code === 'ENTITLEMENT' ? lockedPage({ label: 'Pemerhatian' }, L) : errorBox(L);
+          var today = L.today, on = r.on || (q.date && q.date <= today && q.date.slice(0, 4) === String(L.year) ? q.date : today);
+          OB.f = { id: q.id || '', v: r.v || 0, cid: cid, sid: r.studentId || q.studentId || '', on: on, p: r.p || q.practice || '', note: r.note || '', marks: Object.assign({}, r.marks), mark: r.mark || '', pick: 'D', rev: r.revisions || [], edit: L.canWrite && (!q.id || r.canWrite), formId: q.formId || '' };
+          if (!q.id && !OB.f.p) { var w = obWeek(on); if (w.length === 1) OB.f.p = w[0]; }
+          OB.dirty = false; obForm();
+        });
+      });
+    });
+  };
+  /** Amalan yang dirancang bagi minggu tarikh ini (peta takwim yang disahkan, jika ada). */
+  function obWeek(on) {
+    var c = (OB.L.weekCells || []).filter(function (x) { return on >= x.from && on <= x.to; })[0] || cellOf(on), seen = {};
+    return c ? OB.L.plan.filter(function (x) { return x.m === c.month && x.w === c.week && !seen[x.c] && (seen[x.c] = 1); }).map(function (x) { return x.c; }) : [];
+  }
+  function obPracOpts() {
+    var f = OB.f, wk = obWeek(f.on), all = Object.keys(OB.P).map(function (c) { return OB.P[c]; }).filter(function (x) { return (x.grade === OB.L.cls.grade && x.level === OB.L.cls.level) || x.code === f.p; });
+    var opt = function (c, sel) { return '<option value="' + esc(c) + '"' + (sel ? ' selected' : '') + '>' + esc(c + ' — ' + obText(c)) + '</option>'; };
+    return '<option value="">Pilih amalan</option>' + (wk.length ? '<optgroup label="Minggu ini dalam Rancangan Tahunan">' + wk.map(function (c) { return opt(c, c === f.p); }).join('') + '</optgroup>' : '') +
+      ['E1', 'E2', 'E3', 'E4'].map(function (e) { return '<optgroup label="' + esc(e + ' ' + (OB.E[e] || '')) + '">' + all.filter(function (x) { return x.element === e; }).map(function (x) { return opt(x.code, x.code === f.p && wk.indexOf(f.p) < 0); }).join('') + '</optgroup>'; }).join('');
+  }
+  function obRadio(name, cur, ed) {
+    return '<div class="ob-seg" role="radiogroup" aria-label="Status">' + ['D', 'B', 'T'].map(function (m) { return '<label class="ob-s ' + m + '"><input type="radio" name="' + name + '" value="' + m + '"' + (m === cur ? ' checked' : '') + (ed ? '' : ' disabled') + '><span><b aria-hidden="true">' + OBM[m][0] + '</b> ' + OBM[m][1] + '</span></label>'; }).join('') + '</div>';
+  }
+  /** Murid pada skrin: murid aktif kelas ini, serta murid yang sudah ditanda dalam rekod lama (mungkin telah bertukar kelas atau diarkib). */
+  function obStudents() { var f = OB.f; return smSort(SM.d.students.filter(function (x) { return (x.c === f.cid && x.s === 'ACTIVE') || f.marks[x.id]; })); }
+  function obForm() {
+    var q = OB.req, f = OB.f, G = q.type === 'G', ed = f.edit, k = smCls(f.cid), y = SM.d.year, today = OB.L.today, st = obStudents(), max = String(y) === today.slice(0, 4) ? today : y + '-12-31';
+    var medan = '<div class="ob-top"><div class="field"><label for="f-date">Tarikh</label>' + (ed ? '<input type="date" id="f-date" name="date" value="' + esc(f.on) + '" min="' + y + '-01-01" max="' + max + '" required>' : '<p>' + esc(dateMs(f.on)) + '</p>') + '<div class="error" id="f-date-err"></div></div>' +
+      (G ? '' : '<div class="field"><label for="f-student">Murid</label>' + (ed && !f.id ? '<select id="f-student" name="student"><option value="">Pilih murid</option>' + st.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === f.sid ? ' selected' : '') + '>' + esc(x.n) + '</option>'; }).join('') + '</select>' : '<p>' + esc(smName(f.sid)) + '</p>') + '<div class="error" id="f-student-err"></div></div>') +
+      '<div class="field ob-pr"><label for="f-practice">Amalan</label>' + (ed ? '<select id="f-practice" name="practice">' + obPracOpts() + '</select>' : '') + '<p class="small" id="ob-ptxt"></p><div class="error" id="f-practice-err"></div></div></div>';
+    var tanda = G ? '<h2 class="ob-h">Tanda murid</h2>' + (ed ? '<p class="small muted">Pilih status, kemudian tekan nama murid. Tekan sekali lagi untuk membuang tanda. Murid yang tidak ditanda tidak direkodkan.</p>' + '<div class="ob-stick">' + obRadio('ob-pick', f.pick, true) + '<p class="small" id="ob-n" role="status"></p></div>' : '<p class="small" id="ob-n"></p>') +
+      '<div class="error" id="f-marks-err" role="alert"></div><div class="ob-names" id="ob-names"></div>' : '<div class="field"><span class="ob-lb">Status</span>' + obRadio('ob-mark', f.mark, ed) + '<div class="error" id="f-mark-err" role="alert"></div></div>';
+    var nota = '<div class="field"><label for="f-note">Catatan (pilihan)</label>' + (ed ? '<textarea id="f-note" name="note" rows="3" maxlength="300" aria-describedby="ob-hint" placeholder="Contoh: Membantu rakan mengemas meja tanpa disuruh.">' + esc(f.note) + '</textarea><div class="hint" id="ob-hint"><span id="ob-cnt">' + f.note.length + '</span>/300 · Tulis tingkah laku yang dilihat. Jangan masukkan nombor kad pengenalan, telefon, maklumat kesihatan atau keluarga.</div><div class="ob-warn" id="ob-warn" role="status"></div>' : '<p class="ob-note">' + esc(f.note || '-') + '</p>') + '<div class="error" id="f-note-err"></div></div>';
+    content('<div class="bf-back"><button type="button" class="linkbtn backlink" id="ob-back">← Kembali</button></div>' + obNotes(OB.L) +
+      '<form id="obf" class="section ob-form" novalidate><div class="toolbar"><h2 class="flex1">' + (f.id ? ed ? 'Betulkan pemerhatian' : 'Pemerhatian' : 'Rekod pemerhatian') + ' · ' + esc(k ? k.label : 'Kelas tiada dalam senarai') + '</h2>' +
+      (f.id && !OB.L.readOnly ? UI.menu([{ label: 'Padam pemerhatian', risky: true, run: function () { obDelete({ id: f.id, v: f.v, on: f.on0 || f.on, p: f.p0 || f.p }, function () { OB.dirty = false; go(obBack(q)); }); } }], '', { aria: 'Tindakan pemerhatian' }) : '') + '</div>' +
+      '<fieldset id="ob-fs"><div class="form-alert hidden" role="alert"></div>' + medan + tanda + nota + '</fieldset>' +
+      (ed ? '<div class="ob-save"><button class="btn primary" type="submit" id="ob-save">' + (f.id ? 'Simpan pembetulan' : 'Simpan') + '</button></div>' : '') + '</form>' + obRevs());
+    f.on0 = f.on0 || f.on; f.p0 = f.p0 || f.p;
+    $('#ob-back').onclick = function () { go(obBack(q)); };
+    obPtxt(); if (G) obNames();
+    if (!ed) return;
+    var kotor = function () { OB.dirty = true; };
+    $('#f-date').onchange = function () { f.on = this.value; kotor(); $('#f-practice').innerHTML = obPracOpts(); };
+    $('#f-practice').onchange = function () { f.p = this.value; kotor(); obPtxt(); };
+    if ($('#f-student')) $('#f-student').onchange = function () { f.sid = this.value; kotor(); obNoteLive(); };
+    $all('input[name="ob-pick"]').forEach(function (x) { x.onchange = function () { f.pick = x.value; }; });
+    $all('input[name="ob-mark"]').forEach(function (x) { x.onchange = function () { f.mark = x.value; kotor(); $('#f-mark-err').textContent = ''; }; });
+    $('#f-note').oninput = function () { f.note = this.value; kotor(); obNoteLive(); }; obNoteLive();
+    if (G) $('#ob-names').onclick = function (e) {
+      var b = e.target.closest && e.target.closest('[data-s]'); if (!b || OB.saving) return;
+      var id = b.dataset.s; if (f.marks[id] === f.pick) delete f.marks[id]; else f.marks[id] = f.pick; kotor(); obNameSet(b, id); obCountTxt(); $('#f-marks-err').textContent = '';
+    };
+    $('#obf').addEventListener('submit', function (e) { e.preventDefault(); obSave(false); });
+  }
+  function obPtxt() { var f = OB.f, x = OB.P[f.p]; $('#ob-ptxt').innerHTML = x ? '<span class="pcode">' + esc(x.code) + '</span> ' + esc(x.text) + ' <span class="muted">· ' + esc(OB.E[x.element] || '') + '</span>' : f.p ? esc(f.p) : ''; }
+  function obNoteLive() { var f = OB.f, w = $('#ob-warn'); if (!w) return; $('#ob-cnt').textContent = f.note.length; w.innerHTML = obNoteWarn(f.note, obStudents().map(function (x) { return x.n; })).map(function (t) { return '<p>' + esc(t) + '</p>'; }).join(''); }
+  function obNameSet(b, id) {
+    var m = OB.f.marks[id]; b.className = 'ob-nm' + (m ? ' on ' + m : ''); b.setAttribute('aria-label', smName(id) + ': ' + (m ? OBM[m][1] : 'belum ditanda'));
+    $('.ob-i', b).textContent = m ? OBM[m][0] : ''; $('.ob-t', b).textContent = m ? OBM[m][1] : '';
+  }
+  function obNames() {
+    var ed = OB.f.edit, st = obStudents(), t = ed ? 'button' : 'div'; if (!ed) st = st.filter(function (x) { return OB.f.marks[x.id]; });
+    $('#ob-names').innerHTML = st.map(function (x) { return '<' + t + (ed ? ' type="button"' : ' role="listitem"') + ' data-s="' + esc(x.id) + '"><span class="ob-i" aria-hidden="true"></span><span class="ob-x"><span>' + esc(x.n) + (x.c !== OB.f.cid ? ' <span class="small muted">(kini dalam kelas lain)</span>' : '') + '</span><span class="ob-t small"></span></span></' + t + '>'; }).join('') || '<p class="muted">Tiada murid.</p>';
+    $all('[data-s]', $('#ob-names')).forEach(function (b) { obNameSet(b, b.dataset.s); }); if (!ed) $('#ob-names').setAttribute('role', 'list'); obCountTxt();
+  }
+  function obCountTxt() { var f = OB.f, n = { D: 0, B: 0, T: 0 }, all = Object.keys(f.marks); all.forEach(function (id) { n[f.marks[id]]++; }); $('#ob-n').innerHTML = '<b>' + all.length + '</b> daripada ' + obStudents().length + ' murid ditanda' + (all.length ? ': ' + ['D', 'B', 'T'].filter(function (m) { return n[m]; }).map(function (m) { return n[m] + ' ' + OBM[m][1]; }).join(', ') : '') + '.'; }
+  function obRevs() {
+    var f = OB.f; if (!f.rev.length) return '';
+    return '<details class="section"><summary>Sejarah pembetulan (' + f.rev.length + ')</summary><ul class="ob-rev">' + f.rev.map(function (r) {
+      return '<li><b>Sebelum ' + esc(fmtTs(r.at)) + '</b><br>' + esc(dateMs(r.on)) + ' · ' + esc(obText(r.p) || r.p) + '<br>' + Object.keys(r.marks).map(function (id) { return esc(smName(id)) + ': ' + OBM[r.marks[id]][1]; }).join('; ') + (r.note ? '<br>Catatan: ' + esc(r.note) : '') + '</li>';
+    }).join('') + '</ul></details>';
+  }
+  /** Semakan pelayar → amaran rekod sama (PD-9-26) → simpan. Tekan berganda dihalang; medan dikunci semasa menunggu. */
+  function obSave(dupOk) {
+    var q = OB.req, f = OB.f, G = q.type === 'G', form = $('#obf'), e = {}, n = f.note.trim(), ne = obNoteErr(n); if (OB.saving) return;
+    if (!f.on) e.date = 'Pilih tarikh.'; else if (f.on > OB.L.today) e.date = 'Tarikh tidak boleh selepas hari ini.'; else if (f.on.slice(0, 4) !== String(SM.d.year)) e.date = 'Tarikh mesti dalam tahun ' + SM.d.year + '.';
+    if (!G && !f.sid) e.student = 'Pilih murid.'; if (!f.p) e.practice = 'Pilih amalan.'; if (G && !Object.keys(f.marks).length) e.marks = 'Tandakan sekurang-kurangnya seorang murid.'; if (!G && !f.mark) e.mark = 'Pilih status.'; if (ne) e.note = ne;
+    showErrors(form, { ok: !Object.keys(e).length, errors: e }); if (Object.keys(e).length) { var x = $all('.error', form).filter(function (z) { return z.textContent; })[0]; if (x && x.scrollIntoView) x.scrollIntoView({ block: 'center' }); return; }
+    var ada = !dupOk && (G ? OB.L.group : OB.L.single).filter(function (r) { return r.id !== f.id && r.on === f.on && r.p === f.p && (G || r.s === f.sid); })[0]; if (ada) return obDup(ada.id);
+    var p = { year: SM.d.year, date: f.on, practice: f.p, note: n }; if (G) { p.classId = f.cid; p.marks = f.marks; if (f.formId && !f.id) p.formId = f.formId; } else { p.studentId = f.sid; p.mark = f.mark; }
+    if (f.id) { p.id = f.id; p.baseVersion = f.v; } if (dupOk) p.dupOk = true;
+    var btn = $('#ob-save'), fs = $('#ob-fs'); OB.saving = true; busy(btn, true, 'Menyimpan…'); fs.disabled = true;
+    var siap = function () { OB.saving = false; if (OB.f !== f || !document.contains(btn)) return false; busy(btn, false); fs.disabled = false; return true; };
+    return call(G ? 'obs.groupSave' : 'obs.singleSave', p, { write: true }).then(function (r) {
+      if (!r.ok) { WQ.failed++; if (!siap()) return; if (r.code === 'DUPLICATE') return obDup(r.id); showErrors(form, r); var a = $('.form-alert', form); if (a && !a.classList.contains('hidden')) { a.textContent += ' Tanda dan catatan anda masih ada pada skrin ini.'; a.scrollIntoView({ block: 'center' }); } return; }
+      siap(); if (OB.f !== f) return; OB.dirty = false; toast(f.id ? 'Pembetulan disimpan.' : 'Pemerhatian disimpan.'); if (S.route === 'pemerhatian-isi') go(obBack(q));
+    }, function () { WQ.failed++; siap(); });
+  }
+  function obDup(id) {
+    var q = OB.req; openModal('<h2>Rekod yang sama sudah ada</h2><p>Pemerhatian bagi ' + (q.type === 'G' ? 'kelas' : 'murid') + ', amalan dan tarikh ini sudah direkodkan.</p><p class="small muted">Jika anda membuka rekod sedia ada, isian pada skrin ini dibuang.</p>' +
+      '<div class="modal-actions ob-dup"><button type="button" class="btn" id="od-x">Batal</button><button type="button" class="btn" id="od-o">Buka rekod sedia ada</button><button type="button" class="btn primary" id="od-y">Ya, simpan juga</button></div>');
+    $('#od-x').onclick = closeModal; $('#od-x').focus(); $('#od-o').onclick = function () { closeModal(); obGo({ type: q.type, id: id, back: q.back }); }; $('#od-y').onclick = function () { closeModal(); obSave(true); };
+  }
+
+  // ---------- Sejarah murid (dalam profil) dan kad dashboard
+  PAGES['sejarah-rekod-murid'] = function (m) { if (m && m.state === 'LOCKED') return PAGES.modul(m); SM.id = ''; SM.m = m || SM.m; smLoad(spRender); };
+  function obHistory(x) {
+    var box = $('#ob-his'); if (!box) return;
+    var y = SM.d.year, lama = (S.years ? S.years.options : []).filter(function (o) { return o.active && o.year < y; }).map(function (o) { return o.year; }), seq = S.pageSeq;
+    Promise.all([call('obs.history', { year: y, studentId: x.id }), obCat(obLevel(smCls(x.c)))]).then(function (r) {
+      if (seq !== S.pageSeq || !document.contains(box)) return;
+      if (!r[0].ok) { box.innerHTML = '<p class="muted">' + esc(r[0].message || 'Ralat.') + '</p>'; return; }
+      box.innerHTML = obHisHtml(r[0]) + lama.map(function (z) { return '<div class="ob-old" id="ob-y' + z + '"><button type="button" class="btn sm" data-oy="' + z + '">Papar rekod ' + z + '</button></div>'; }).join(''); obHisBind(box);
+      if (r[0].canWrite && x.s === 'ACTIVE' && obOpen('OBS_INDIVIDUAL')) { var a = $('#ob-add'); a.hidden = false; a.onclick = function () { obGo({ type: 'I', studentId: x.id, back: 'profil-murid' }); }; }
+      $all('[data-oy]', box).forEach(function (b) { b.onclick = function () {
+        busy(b, true, 'Memuatkan…'); var z = Number(b.dataset.oy);
+        call('obs.history', { year: z, studentId: x.id }).then(function (h) { var el = $('#ob-y' + z); if (!el) return; if (!h.ok && h.code !== 'NOT_FOUND') { busy(b, false); return toast(h.message || 'Ralat.'); } el.innerHTML = '<h3>Tahun ' + z + '</h3>' + (h.ok ? obHisHtml(h) : '<p class="muted">Tiada rekod murid ini bagi ' + z + '.</p>'); obHisBind(el); });
+      }; });
+    });
+  }
+  function obHisHtml(h) {
+    var all = h.group.map(function (r) { return Object.assign({ g: 1 }, r); }).concat(h.single).sort(function (a, b) { return b.on.localeCompare(a.on); });
+    if (!all.length) return '<p class="muted">' + OBS_NONE + '.</p>';
+    return ['E1', 'E2', 'E3', 'E4'].map(function (e) {
+      var L = all.filter(function (r) { return elOf(r.p) === e; }), n = function (m) { return L.filter(function (r) { return r.m === m; }).length; };
+      return '<section class="ob-el"><h3>' + esc(OB.E[e] || e) + '</h3>' + (L.length ? '<p class="small muted">' + L.length + ' rekod: ' + ['D', 'B', 'T'].filter(n).map(function (m) { return n(m) + ' ' + OBM[m][1]; }).join(', ') + '</p><ul class="ob-h">' + L.map(function (r) {
+        return '<li' + (h.year === SM.d.year ? ' class="ob-k"><button type="button" class="ob-hb" data-oid="' + esc(r.id) + '" data-g="' + (r.g || '') + '">' : '><div class="ob-hb">') + '<span class="ob-hd">' + esc(dateMs(r.on)) + ' ' + obBadge(r.m) + '</span><span>' + esc(obText(r.p) || r.p) + '</span><span class="small muted">' + (r.g ? 'Berkumpulan' : 'Individu') + '</span>' + (r.note ? '<span class="small">Catatan: ' + esc(r.note) + '</span>' : '') + (h.year === SM.d.year ? '</button>' : '</div>') + '</li>';
+      }).join('') + '</ul>' : '<p class="small muted">' + OBS_NONE + '.</p>') + '</section>';
+    }).join('');
+  }
+  function obHisBind(box) { $all('[data-oid]', box).forEach(function (b) { b.onclick = function () { obGo({ type: b.dataset.g ? 'G' : 'I', id: b.dataset.oid, back: 'profil-murid' }); }; }); }
+  /** Kad "Murid belum diperhatikan": dimuatkan SELEPAS dashboard; bilangan sahaja; tidak disimpan dalam salinan peranti. */
+  function obCardHtml(sub) { return sub && sub.status === 'ACTIVE' && sub.packageId === 'PREMIUM' && obOpen('OBS_GROUP') ? '<div class="card fcard" id="ob-card">' + cardHead('menu-pemerhatian-berkumpulan', 'Murid belum diperhatikan', '') + '<div id="ob-card-b"><p class="small muted">Memuatkan…</p></div></div>' : ''; }
+  function obCardLoad() {
+    if (!$('#ob-card')) return;
+    call('obs.unseen', { year: yearSel() }).then(function (r) {
+      var c = $('#ob-card'); if (!c) return; if (!r.ok) return c.remove();
+      var L = r.classes, sisa = L.filter(function (k) { return k.none; });
+      $('#ob-card-b').innerHTML = (!L.length ? '<p class="small muted">Belum ada murid. Tambah murid dalam Senarai Murid dahulu.</p>' : !sisa.length ? '<p class="small">Semua murid sudah mempunyai rekod pemerhatian tahun ini.</p>' :
+        '<p class="small muted">Murid tanpa sebarang rekod pemerhatian tahun ini.</p>' + sisa.slice(0, 5).map(function (k) { return '<div class="pc-row"><div class="pc-top"><b>' + esc(k.label) + '</b><span class="pc-n">' + k.none + ' daripada ' + k.total + '</span></div></div>'; }).join('') + (sisa.length > 5 ? '<p class="small muted">dan ' + (sisa.length - 5) + ' kelas lagi.</p>' : '')) +
+        '<button class="btn sm" data-go="' + (L.length ? 'pemerhatian-berkumpulan' : 'senarai-murid') + '">' + (L.length ? 'Rekod pemerhatian' : 'Senarai Murid') + '</button>'; bindGo(c);
+    });
   }
 
   // ---------- Cetakan murid: senarai kelas (A4 potret) dan senarai semak kosong bulanan (A4 landskap, PD-9-2)
@@ -3671,6 +3920,7 @@
       else main = '<button class="btn" id="bf-print">Cetak</button>';
       if (!isPhone()) more.push(['bf-pdf', 'Muat turun PDF' + (f.status === 'DRAFT' ? ' (DRAF)' : '')]);
     }
+    if (!r.isNew && !r.readOnly && !r.expired && f.current !== false && f.status !== 'NOT_IMPLEMENTED' && S.years && r.year === S.years.current && S.sub && S.sub.packageId === 'PREMIUM' && obOpen('OBS_GROUP')) more.push(['bf-obs', 'Rekod pemerhatian']);
     var btns = actsMenu(main, more, ['bf-complete', 'bf-print']);
     var codeT = '<label class="toggle"><input type="checkbox" id="bf-code"' + (v.showCode ? ' checked' : '') + (ed ? '' : ' disabled') + '> Papar kod amalan di kaki halaman</label>';
     var vers = !r.isNew && r.versions.length > 1 ? '<details class="section"><summary>Sejarah versi (' + r.versions.length + ')</summary><ul class="bf-vers">' + r.versions.map(function (x) {
@@ -3785,6 +4035,7 @@
       });
     });
     btn('#bf-openamend', function () { bfReload(r.form.id); });
+    if ($('#bf-obs')) $('#bf-obs').onclick = function () { obGo({ type: 'G', classId: r.cls.id, date: r.form.date, practice: r.form.practice, formId: r.form.id, back: 'borang-isi' }); };
     btn('#bf-discard', function () {
       return UI.confirm({ title: r.isAmendment ? 'Batalkan pindaan' : 'Buang draf', body: r.isAmendment ? 'Pindaan ini akan dibatalkan. Versi Lengkap semasa kekal.' : 'Draf borang ini akan dibuang.', ok: r.isAmendment ? 'Batalkan pindaan' : 'Buang draf' }).then(function (ok) { if (!ok) return;
         BF.dirty = false;
