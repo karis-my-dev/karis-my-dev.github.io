@@ -1920,7 +1920,7 @@
         showErrors($('#dec'), { ok: false, errors: err, message: '' }); if (Object.keys(err).length) return; showErrors($('#dec'), null);
         UI.confirm({ title: 'Luluskan pembayaran?', ok: 'Ya, luluskan', danger: false, body: 'Luluskan bayaran ' + rm(d.amount) + ' oleh ' + p.teacherName + ' untuk pakej ' + p.packageName + '? Langganan guru diaktifkan serta-merta dan resit dikeluarkan.' +
           (beza ? ' Amaran: amaun diterima (' + rm(d.amount) + ') berbeza daripada amaun sepatutnya (' + rm(p.amount) + ').' : '') })
-          .then(function (y) { if (y) send(b, 'admin.paymentDecide', d, function (res) { toast('Diluluskan. Resit ' + res.receiptNo + '. Langganan ' + fmtDate(res.subscription.start) + ' – ' + fmtDate(res.subscription.end) + '.'); }); });
+          .then(function (y) { if (y) send(b, 'admin.paymentDecide', d, function (res) { var l = res.subscription; toast('Diluluskan. Resit ' + res.receiptNo + '.' + (l ? ' Langganan ' + fmtDate(l.start) + ' – ' + fmtDate(l.end) + '.' : '')); }); });
       };
       $('#rej').onclick = function () {
         var b = this, d = body('REJECTED');
