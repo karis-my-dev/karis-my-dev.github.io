@@ -33,9 +33,10 @@
   function fmtDate(s) { return UI.date(s); }
   function fmtTs(s) { return UI.dateTime(s); }
   function rm(n) { return 'RM' + Number(n || 0).toFixed(2); }
+  /** Satu makluman pada satu masa: yang baharu menggantikan yang lama. */
   function toast(msg) {
     var t = document.createElement('div'); t.className = 't'; t.textContent = msg;
-    $('#toast').appendChild(t); setTimeout(function () { t.remove(); }, 4200);
+    $('#toast').textContent = ''; $('#toast').appendChild(t); setTimeout(function () { t.remove(); }, 4200);
   }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
@@ -3320,7 +3321,7 @@
   // Nama, tanda dan catatan berada dalam memori halaman sahaja: tidak ditulis ke peranti, dan dibuang selepas 60 minit tidak digunakan (purgeStudents).
   // Setiap simpanan menunggu pelayan (PD-9-23); jika gagal, semua tanda dan catatan kekal pada skrin.
   var OBM = { D: ['✓', 'Diperhatikan', 'ok'], B: ['○', 'Belum diperhatikan', 'warn'], T: ['?', 'Tidak dapat ditentukan', ''] }, OBS_NONE = 'Belum mempunyai pemerhatian yang mencukupi';
-  var OB = { req: null, f: null, L: null, P: {}, E: {}, dirty: false, saving: false, m: {} };
+  var OB = { req: null, f: null, L: null, P: {}, E: {}, EL: [], dirty: false, saving: false, m: {} };
   /** Skrin yang memaparkan nama murid. */
   var STU_PAGES = ['senarai-murid', 'profil-murid', 'pemerhatian-berkumpulan', 'pemerhatian-individu', 'pemerhatian-isi', 'sejarah-rekod-murid'];
   window.addEventListener('beforeunload', function (e) { if (S.route === 'pemerhatian-isi' && OB.dirty) { e.preventDefault(); e.returnValue = ''; } });
@@ -3330,7 +3331,7 @@
   function obCat(level) {
     return call('catalog.load', { level: level }).then(function (r) {
       if (!r.ok) return r;
-      r.practices.forEach(function (x) { OB.P[x.code] = Object.assign({ level: level }, x); }); r.elements.forEach(function (x) { OB.E[x.code] = tcase(x.name); }); return r;
+      r.practices.forEach(function (x) { OB.P[x.code] = Object.assign({ level: level }, x); }); OB.EL = r.elements.map(function (x) { OB.E[x.code] = tcase(x.name); return x.code; }); return r;
     });
   }
   /** Peraturan yang sama seperti pelayan (obsNoteError_). */
@@ -3467,9 +3468,10 @@
     obPtxt(); if (G) obNames();
     if (!ed) return;
     var kotor = function () { OB.dirty = true; };
-    $('#f-date').onchange = function () { f.on = this.value; kotor(); $('#f-practice').innerHTML = obPracOpts(); };
-    $('#f-practice').onchange = function () { f.p = this.value; kotor(); obPtxt(); };
-    if ($('#f-student')) $('#f-student').onchange = function () { f.sid = this.value; kotor(); obNoteLive(); };
+    var bersih = function (k) { obErr(k, ''); };
+    $('#f-date').onchange = function () { f.on = this.value; kotor(); bersih('date'); $('#f-practice').innerHTML = obPracOpts(); };
+    $('#f-practice').onchange = function () { f.p = this.value; kotor(); bersih('practice'); obPtxt(); };
+    if ($('#f-student')) $('#f-student').onchange = function () { f.sid = this.value; kotor(); bersih('student'); obNoteLive(); };
     $all('input[name="ob-pick"]').forEach(function (x) { x.onchange = function () { f.pick = x.value; }; });
     $all('input[name="ob-mark"]').forEach(function (x) { x.onchange = function () { f.mark = x.value; kotor(); $('#f-mark-err').textContent = ''; }; });
     $('#f-note').oninput = function () { f.note = this.value; kotor(); obNoteLive(); }; obNoteLive();
@@ -3480,7 +3482,9 @@
     $('#obf').addEventListener('submit', function (e) { e.preventDefault(); obSave(false); });
   }
   function obPtxt() { var f = OB.f, x = OB.P[f.p]; $('#ob-ptxt').innerHTML = x ? '<span class="pcode">' + esc(x.code) + '</span> ' + esc(x.text) + ' <span class="muted">· ' + esc(OB.E[x.element] || '') + '</span>' : f.p ? esc(f.p) : ''; }
-  function obNoteLive() { var f = OB.f, w = $('#ob-warn'); if (!w) return; $('#ob-cnt').textContent = f.note.length; w.innerHTML = obNoteWarn(f.note, obStudents().map(function (x) { return x.n; })).map(function (t) { return '<p>' + esc(t) + '</p>'; }).join(''); }
+  function obErr(k, msg) { var e = $('#f-' + k + '-err'), i = $('#f-' + k); if (e) e.textContent = msg; if (i) { if (msg) i.setAttribute('aria-invalid', 'true'); else i.removeAttribute('aria-invalid'); } }
+  /** Ralat dan amaran catatan dikira semula pada setiap perubahan teks. */
+  function obNoteLive() { var f = OB.f, w = $('#ob-warn'); if (!w) return; $('#ob-cnt').textContent = f.note.length; obErr('note', obNoteErr(f.note.trim())); w.innerHTML = obNoteWarn(f.note, obStudents().map(function (x) { return x.n; })).map(function (t) { return '<p>' + esc(t) + '</p>'; }).join(''); }
   function obNameSet(b, id) {
     var m = OB.f.marks[id]; b.className = 'ob-nm' + (m ? ' on ' + m : ''); b.setAttribute('aria-label', smName(id) + ': ' + (m ? OBM[m][1] : 'belum ditanda'));
     $('.ob-i', b).textContent = m ? OBM[m][0] : ''; $('.ob-t', b).textContent = m ? OBM[m][1] : '';
@@ -3538,7 +3542,7 @@
   function obHisHtml(h) {
     var all = h.group.map(function (r) { return Object.assign({ g: 1 }, r); }).concat(h.single).sort(function (a, b) { return b.on.localeCompare(a.on); });
     if (!all.length) return '<p class="muted">' + OBS_NONE + '.</p>';
-    return ['E1', 'E2', 'E3', 'E4'].map(function (e) {
+    return OB.EL.map(function (e) { // nama dan susunan daripada katalog
       var L = all.filter(function (r) { return elOf(r.p) === e; }), n = function (m) { return L.filter(function (r) { return r.m === m; }).length; };
       return '<section class="ob-el"><h3>' + esc(OB.E[e] || e) + '</h3>' + (L.length ? '<p class="small muted">' + L.length + ' rekod: ' + ['D', 'B', 'T'].filter(n).map(function (m) { return n(m) + ' ' + OBM[m][1]; }).join(', ') + '</p><ul class="ob-h">' + L.map(function (r) {
         return '<li' + (h.year === SM.d.year ? ' class="ob-k"><button type="button" class="ob-hb" data-oid="' + esc(r.id) + '" data-g="' + (r.g || '') + '">' : '><div class="ob-hb">') + '<span class="ob-hd">' + esc(dateMs(r.on)) + ' ' + obBadge(r.m) + '</span><span>' + esc(obText(r.p) || r.p) + '</span><span class="small muted">' + (r.g ? 'Berkumpulan' : 'Individu') + '</span>' + (r.note ? '<span class="small">Catatan: ' + esc(r.note) + '</span>' : '') + (h.year === SM.d.year ? '</button>' : '</div>') + '</li>';
