@@ -35,9 +35,11 @@
   function rm(n) { return 'RM' + Number(n || 0).toFixed(2); }
   /** Satu makluman pada satu masa: yang baharu menggantikan yang lama. */
   function toast(msg) {
-    var t = document.createElement('div'); t.className = 't'; t.textContent = msg;
+    var t = document.createElement('div'); t.className = 't'; t.textContent = msg; toastAt = Date.now();
     $('#toast').textContent = ''; $('#toast').appendChild(t); setTimeout(function () { t.remove(); }, 4200);
   }
+  /** Skrin bertukar: makluman skrin lama dibuang. Makluman yang dipapar serentak dengan pertukaran (cth. "Status dikemas kini" kemudian senarai) ialah hasil tindakan itu dan dikekalkan. */
+  var toastAt = 0; function toastClear() { if (Date.now() - toastAt > 300) $('#toast').textContent = ''; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   // ------------------------------------------------------------ Panggilan pelayan (js/api.js)
@@ -503,7 +505,7 @@
   }
 
   // ------------------------------------------------------------ Skrin awam
-  function authShell(inner, wide) {
+  function authShell(inner, wide) { toastClear();
     app.innerHTML = '<main class="auth-wrap"><div class="auth-card' + (wide ? ' wide' : '') + '">' +
       '<div class="auth-head">' + LOCKUP + '</div>' + inner + '</div>' +
       '<footer class="auth-foot small"><button type="button" class="linkbtn" id="about-link">Tentang KARIS · Sumber data</button></footer></main>';
@@ -1218,6 +1220,7 @@
     if (SU.o && route !== S.route) { SU.o = null; SU.dirty = false; }
     if (S.route === 'pemerhatian-isi') { OB.dirty = false; if (route !== S.route) OB.f = null; }
     if (!initial && S.route && !CHILD[route] && updReload(route)) return; // versi baharu sedia: buka skrin ini dengan versi baharu
+    if (route !== S.route) toastClear();
     S.route = route; S.pageSeq++;
     histSync(route);
     if (window.__KARIS_PERF__) window.__KARIS_PERF__.nav.push({ route: route, seq: S.pageSeq, t0: Date.now(), ready: null });
@@ -2479,7 +2482,7 @@
     var d = RT.d, p = d.plan, reflow = mode === 'REFLOW';
     openModal('<h2>' + (reflow ? 'Susun semula ikut takwim' : 'Susun semula Rancangan Tahunan') + '</h2>' +
       '<p>Satu <b>versi baharu (Draf)</b> rancangan ' + esc(d.gradeLabel) + ' ' + d.year + ' akan dicipta dengan 42 amalan mengikut susunan modul' + (reflow || d.takwim.confirmed ? ' pada minggu persekolahan takwim ' + d.year : ' (susunan asas)') + '. ' +
-      'Versi semasa kekal sebagai <b>Diganti</b> dan boleh dibuka semula. Anggaran RM dan susunan sendiri tidak dibawa ke versi baharu.</p>' + rtStartHtml(d.takwim.startDates, 2) +
+      'Versi semasa kekal sebagai <b>Diganti</b> dan boleh dibuka semula. Anggaran peruntukan yang anda isi dan susunan sendiri tidak dibawa ke versi baharu.</p>' + rtStartHtml(d.takwim.startDates, 2) +
       '<div class="modal-actions"><button class="btn" id="mclose">Batal</button><button class="btn primary" id="mok">Cipta versi baharu</button></div>');
     $('#mclose').onclick = closeModal;
     $('#mok').onclick = function () {
@@ -3848,11 +3851,11 @@
       AN.d = r; if (!r.classes.some(function (k) { return k.id === AN.cls; })) AN.cls = r.classes.length ? r.classes[0].id : ''; anRender();
     });
   };
-  function anBar(lab, n, tot, note) { return '<div class="an-row"><span>' + esc(lab) + '</span><span class="bar" aria-hidden="true"><span class="bar-f" data-w="' + (tot ? Math.min(100, Math.round(n * 100 / tot)) : 0) + '"></span></span><span class="an-n">' + n + ' daripada ' + tot + (note ? ' ' + note : '') + '</span></div>'; }
+  function anBar(lab, n, tot, note, kata) { return '<div class="an-row' + (kata ? ' an-long' : '') + '"><span>' + esc(lab) + '</span><span class="bar" aria-hidden="true"><span class="bar-f" data-w="' + (tot ? Math.min(100, Math.round(n * 100 / tot)) : 0) + '"></span></span><span class="an-n">' + n + (kata ? ' ' + kata : '') + ' daripada ' + tot + (note ? ' ' + note : '') + '</span></div>'; }
   function anRender() {
     var r = AN.d;
     content('<div class="section"><div class="lab"><h2>Amalan dirancang dan dilaksanakan</h2>' + UI.info('Amalan dirancang dan dilaksanakan', '<p>Dilaksanakan: amalan yang mempunyai sekurang-kurangnya satu borang Lengkap bagi mana-mana kelas dalam tahun atau tingkatan itu.</p><p>Dirancang: amalan berbeza dalam Rancangan Tahunan semasa.</p>') + '</div>' +
-      (r.grades.length ? r.grades.map(function (g) { return '<section class="mt12"><h3>' + esc(g.label) + ' <span class="small muted">' + g.done + ' dilaksanakan, ' + g.planned + ' dirancang daripada ' + r.total + '</span></h3>' + r.elements.map(function (e) { return anBar(e.name, g.doneBy[e.code] || 0, g.plannedBy[e.code] || 0, 'dirancang'); }).join('') + '</section>'; }).join('') : '<p class="muted">Belum ada Rancangan Tahunan.</p><button class="btn sm" data-go="rancangan-tahunan">Cipta rancangan</button>') + '</div>' +
+      (r.grades.length ? r.grades.map(function (g) { return '<section class="mt12"><h3>' + esc(g.label) + ' <span class="small muted">Dirancang ' + g.planned + '/' + r.total + ' · Dilaksanakan ' + g.done + '/' + r.total + '</span></h3>' + r.elements.map(function (e) { return anBar(e.name, g.doneBy[e.code] || 0, g.plannedBy[e.code] || 0, 'dirancang', 'dilaksanakan'); }).join('') + '</section>'; }).join('') : '<p class="muted">Belum ada Rancangan Tahunan.</p><button class="btn sm" data-go="rancangan-tahunan">Cipta rancangan</button>') + '</div>' +
       '<div class="section"><div class="toolbar sm-bar"><div class="lab flex1"><h2>Sesi dan minit setiap minggu</h2>' + UI.info('Sesi dan minit setiap minggu', '<p>Dikira daripada masa mula dan tamat borang Lengkap. Peruntukan PBK ialah ' + r.minutes + ' minit seminggu.</p>') + '</div>' + (r.classes.length ? '<label class="sm-f" for="an-c"><span class="small muted">Kelas</span><select id="an-c">' + r.classes.map(function (k) { return '<option value="' + esc(k.id) + '"' + (k.id === AN.cls ? ' selected' : '') + '>' + esc(k.label) + '</option>'; }).join('') + '</select></label>' : '') + '</div><div id="an-w"></div></div>' +
       (r.premium ? '<div class="section"><div class="lab"><h2>Rekod pemerhatian murid</h2>' + UI.info('Rekod pemerhatian murid', '<p>Bilangan murid yang mempunyai sekurang-kurangnya satu rekod bagi setiap elemen, tanpa mengira statusnya. Ini menunjukkan liputan pemerhatian guru, bukan pencapaian murid.</p>') + '</div><div id="an-o"></div></div>' : ''));
     bindGo(); if ($('#an-c')) $('#an-c').onchange = function () { AN.cls = this.value; anWeeks(); anObs(); }; setWidths($('#content')); anWeeks(); anObs();
@@ -3865,7 +3868,7 @@
       (W.length > 8 ? '<button type="button" class="btn sm mt10" id="an-all">' + (AN.all ? 'Papar 8 minggu terkini' : 'Papar semua ' + W.length + ' minggu') + '</button>' : '');
     if ($('#an-all')) $('#an-all').onclick = function () { AN.all = !AN.all; anWeeks(); };
   }
-  function anMin(m) { var t = AN.d.minutes; return m >= t ? '<span class="an-ok">Cukup</span>' : m ? '<span class="an-low">Kurang ' + (t - m) + ' minit</span>' : '<span class="muted">Tiada sesi</span>'; }
+  function anMin(m) { var t = AN.d.minutes; return m >= t ? '<span class="an-ok">Cukup</span>' : m ? '<span class="an-low">Kurang daripada ' + t + ' minit</span>' : '<span class="muted">Tiada sesi</span>'; }
   function anObs() {
     var box = $('#an-o'); if (!box || !AN.cls) return; box.innerHTML = UI.skeleton(2); var id = AN.cls, seq = S.pageSeq, y = AN.d.year;
     Promise.all([call('ana.obs', { year: y, classId: id }), call('student.list', { year: y })]).then(function (a) {
