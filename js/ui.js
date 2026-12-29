@@ -98,7 +98,8 @@
     return '<div class="skeleton section" role="status" aria-label="Memuatkan" aria-busy="true">' + r + '</div>';
   }
   function empty(text, actionHtml) { return '<div class="ui-empty" role="status"><p>' + esc(text || 'Tiada rekod.') + '</p>' + (actionHtml || '') + '</div>'; }
-  function error(msg) { return '<div class="ui-error alert err" role="alert"><p>' + esc(msg || 'Ralat.') + '</p><button type="button" class="btn sm" data-ui-retry>Cuba lagi</button></div>'; }
+  /** akses = true: tiada kebenaran. Mencuba lagi tidak membantu, jadi butang membawa ke Dashboard. */
+  function error(msg, akses) { return '<div class="ui-error alert err" role="alert"><p>' + esc(msg || 'Ralat.') + '</p>' + (akses ? '<button type="button" class="btn sm" data-ui-home>Kembali ke Dashboard</button>' : '<button type="button" class="btn sm" data-ui-retry>Cuba lagi</button>') + '</div>'; }
 
   // ------------------------------------------------------------ Jadual (desktop penuh · tablet padat · mudah alih senarai baris padat)
   var TABLES = {}, tseq = 0;
