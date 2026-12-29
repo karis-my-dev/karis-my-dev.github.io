@@ -451,7 +451,7 @@
 
   // ------------------------------------------------------------ Borang
   function field(o) {
-    var id = 'f-' + o.name;
+    var id = o.id || 'f-' + o.name; // o.id: apabila nama medan yang sama digunakan oleh borang lain pada skrin yang sama
     var input;
     if (o.type === 'select') {
       input = '<select id="' + id + '" name="' + o.name + '"' + (o.required ? ' required' : '') + '>' +
@@ -487,8 +487,8 @@
     var errs = res.errors || {};
     var first = null;
     Object.keys(errs).forEach(function (k) {
-      var el = $('#f-' + k + '-err', form);
-      var input = $('#f-' + k, form);
+      var input = $('#f-' + k, form) || $('[name="' + k + '"]', form);
+      var el = $('#f-' + k + '-err', form) || (input && input.id && $('#' + input.id + '-err', form));
       if (el) { el.textContent = errs[k]; if (input) { input.setAttribute('aria-invalid', 'true'); first = first || input; } }
       else if (box) { box.className = 'form-alert alert err'; box.textContent = errs[k]; }
     });
@@ -666,7 +666,7 @@
 
   function changePwForm() {
     return '<form id="chpw" novalidate><div class="form-alert hidden" role="alert"></div>' +
-      field({ name: 'currentPassword', label: 'Kata laluan semasa', type: 'password', autocomplete: 'current-password', required: true }) +
+      field({ id: 'f-chpw-currentPassword', name: 'currentPassword', label: 'Kata laluan semasa', type: 'password', autocomplete: 'current-password', required: true }) +
       field({ name: 'newPassword', label: 'Kata laluan baharu', type: 'password', autocomplete: 'new-password', hint: 'Minimum 10 aksara; bukan nama pengguna atau e-mel', required: true }) +
       field({ name: 'newPassword2', label: 'Sahkan kata laluan baharu', type: 'password', autocomplete: 'new-password', required: true }) +
       '<button class="btn primary" type="submit">Tukar kata laluan</button></form>';
@@ -846,14 +846,16 @@
   var DASH_KEYS = ['DASHBOARD', 'SA_DASHBOARD'];
   var HELP_ITEM = { key: 'HELP', group: 'FOOT', label: 'Bantuan', icon: 'util-bantuan', route: 'bantuan', state: 'OPEN', lockLabel: '' };
   // ---------- Butang mata kata laluan (6B-b tambahan 2): tekan-dan-tahan sahaja; tiada keadaan "kekal terbuka".
+  // Satu komponen bagi semua medan (field type "password"), termasuk pop-up yang dicipta kemudian: pendengar pada document, dan medan ialah medan dalam .pw-wrap yang SAMA (bukan carian ID).
   function pwShow(b, on) {
-    var inp = b && document.getElementById(b.getAttribute('aria-controls')); if (!inp) return;
+    var w = b && b.closest('.pw-wrap'), inp = w && w.querySelector('input'); if (!inp) return;
     inp.type = on ? 'text' : 'password'; b.setAttribute('aria-pressed', on ? 'true' : 'false');
     b.setAttribute('aria-label', on ? 'Sembunyikan kata laluan' : 'Tunjuk kata laluan');
   }
   function pwHideAll(scope) { $all('.pw-eye[aria-pressed="true"]', scope || document).forEach(function (b) { pwShow(b, false); }); }
-  document.addEventListener('pointerdown', function (e) { var b = e.target.closest && e.target.closest('.pw-eye'); if (!b) return; e.preventDefault(); pwShow(b, true); if (b.setPointerCapture) try { b.setPointerCapture(e.pointerId); } catch (x) { /* abaikan */ } });
-  ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture'].forEach(function (ev) { document.addEventListener(ev, function (e) { var b = e.target.closest && e.target.closest('.pw-eye'); if (b) pwShow(b, false); }, true); });
+  document.addEventListener('pointerdown', function (e) { var b = e.target.closest && e.target.closest('.pw-eye'); if (!b || e.button > 0) return; e.preventDefault(); pwShow(b, true); if (b.setPointerCapture) try { b.setPointerCapture(e.pointerId); } catch (x) { /* abaikan */ } });
+  // Tamat hanya apabila dilepaskan di mana-mana atau dibatalkan. "pointerleave" tidak digunakan: menahan penuding menghantarnya daripada gambar ikon semasa jari masih menekan.
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { document.addEventListener(ev, function () { pwHideAll(); }, true); });
   document.addEventListener('keydown', function (e) { var b = e.target.closest && e.target.closest('.pw-eye'); if (b && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); pwShow(b, true); } });
   document.addEventListener('keyup', function (e) { var b = e.target.closest && e.target.closest('.pw-eye'); if (b && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); pwShow(b, false); } });
   document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.pw-eye')) e.preventDefault(); }, true);
@@ -1441,7 +1443,7 @@
   function unameModal(cur) {
     openModal('<h2>Tukar nama pengguna</h2><form id="unf" novalidate><div class="form-alert hidden" role="alert"></div><p>Nama sekarang: <b>' + esc(cur) + '</b></p>' +
       field({ name: 'username', label: 'Nama pengguna baharu', autocomplete: 'off', extra: ' autocapitalize="none" spellcheck="false" maxlength="30"', hint: UNAME_RULE }) +
-      field({ name: 'currentPassword', label: 'Kata laluan semasa', type: 'password', autocomplete: 'current-password' }) +
+      field({ id: 'f-unf-currentPassword', name: 'currentPassword', label: 'Kata laluan semasa', type: 'password', autocomplete: 'current-password' }) +
       '<p class="small muted">Nama lama tidak boleh digunakan lagi untuk log masuk. Nama pengguna boleh ditukar sekali setiap 30 hari.</p>' +
       '<div class="modal-actions"><button type="button" class="btn" id="unno">Batal</button><button type="submit" class="btn primary">Tukar nama</button></div></form>');
     $('#unno').onclick = closeModal;

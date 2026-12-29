@@ -767,7 +767,7 @@ table.rt-grid tr.mend td, table.rt-grid tr.mend th { border-bottom: 2px solid #C
 .pw-wrap input { width: 100%; padding-right: 52px; }
 .pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--r-md);
   background: transparent; color: var(--slate); cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.pw-eye svg { fill: currentColor; }
+.pw-eye svg { fill: currentColor; pointer-events: none; }
 .pw-eye:hover, .pw-eye[aria-pressed=true] { background: var(--lav); color: var(--purple); }
 .pw-eye:focus-visible { outline: 3px solid var(--purple); outline-offset: 1px; }
 
