@@ -76,7 +76,11 @@
   var RC_READ = {};
   ['dashboard.load', 'class.list', 'student.list', 'obs.list', 'obs.history', 'obs.unseen', 'form.list', 'plan.load', 'catalog.load', 'bank.act.list', 'bank.ws.list', 'sub.load', 'profile.load',
     'school.load', 'admin.dashboard', 'admin.teachers', 'admin.payments', 'admin.audit', 'admin.settings', 'admin.schools',
-    'admin.catalogStatus', 'admin.content.list', 'admin.retention'].forEach(function (a) { RC_READ[a] = true; });
+    'admin.catalogStatus', 'admin.content.list', 'admin.retention', 'sum.kelas', 'sum.report'].forEach(function (a) { RC_READ[a] = true; });
+  // Rumusan: jawapan besar dan mahal. Disemak semula di latar selepas 5 minit (pelayan tetap menolak simpanan jika rekod telah berubah), dan dibuang daripada memori selepas 60 minit tidak digunakan.
+  var RC_SUM = /^sum\./, RC_SUM_FRESH = 300000, RC_SUM_IDLE = 3600000;
+  function rcSweep() { Object.keys(RC.map).forEach(function (k) { if (RC_SUM.test(k) && Date.now() - RC.map[k].use > RC_SUM_IDLE) delete RC.map[k]; }); }
+  setInterval(rcSweep, 300000);
   var RC = { tok: null, map: {}, gen: 0, reval: 0, fly: {} }, RC_MAX = 2000000; // P2: had memori 2 MB; entri paling lama tidak digunakan dibuang
   function rcKey(action, payload) { return action + '|' + JSON.stringify(payload || {}); }
   function rcTok() { if (RC.tok !== S.token) { RC.map = {}; RC.fly = {}; PP = {}; RC.tok = S.token; RC.gen++; } }
@@ -94,22 +98,23 @@
     var e = RC.map[rcKey(action, from)], k = rcKey(action, to);
     if (e && k !== rcKey(action, from) && !RC.map[k]) RC.map[k] = { res: e.res, json: e.json, at: e.at, use: e.use };
   }
-  /** Selepas tulisan: buang respons bercache yang terjejas (P2). Bank → senarai bank sahaja; murid → senarai murid sahaja; kelas, borang dan rancangan → semua
+  /** Selepas tulisan: buang respons bercache yang terjejas (P2). Bank → senarai bank sahaja; murid → senarai murid, pemerhatian dan rumusan; pemerhatian → pemerhatian dan rumusan;
+   *  rumusan → Laporan Kemajuan sahaja (pakej kelas dikemas kini oleh suPatch); kelas, borang dan rancangan → semua
    *  kecuali bank; tindakan lain (profil, tahun, pakej, SA) atau tidak diketahui → semua. Katalog (data rujukan) kekal. */
   function rcDrop(action) {
-    var g = (/^(bank|student|obs|class|form|plan)\./.exec(action || '') || [])[1];
+    var g = (/^(bank|student|obs|sum|class|form|plan)\./.exec(action || '') || [])[1];
     RC.gen++; PP = {};
     Object.keys(RC.map).forEach(function (k) {
-      var bank = k.indexOf('bank.') === 0, hit = g === 'bank' ? bank : g === 'student' ? /^(student|obs)\./.test(k) : g === 'obs' ? k.indexOf('obs.') === 0 : g ? !bank : true;
+      var bank = k.indexOf('bank.') === 0, hit = g === 'bank' ? bank : g === 'student' ? /^(student|obs|sum)\./.test(k) : g === 'obs' ? /^(obs|sum)\./.test(k) : g === 'sum' ? k.indexOf('sum.report|') === 0 : g ? !bank : true;
       if (hit && k.indexOf('catalog.load|') !== 0) delete RC.map[k];
     });
   }
   function rcRead(action, payload, seq) {
-    rcTok();
+    rcTok(); rcSweep();
     var k = rcKey(action, payload), e = RC.map[k];
     if (e) {
       e.use = Date.now();
-      if (Date.now() - e.at > 1500 && !e.busy) rcRevalidate(k, action, payload, seq);
+      if (Date.now() - e.at > (RC_SUM.test(action) ? RC_SUM_FRESH : 1500) && !e.busy) rcRevalidate(k, action, payload, seq);
       return Promise.resolve(e.res);
     }
     var g = RC.gen, tok = S.token, fly = RC.fly[k];
@@ -144,7 +149,7 @@
   /** Skrin sedang disunting atau dialog terbuka: jangan lukis semula (data baharu digunakan pada lawatan seterusnya). */
   function pageBusy() {
     var a = document.activeElement, c = $('#content');
-    return RT.dirty || BF.dirty || OB.dirty || OB.saving || SU.dirty || SU.saving || !!($('#modal-root') && $('#modal-root').firstChild) || !!$('.ui-confirm') || !!$('.sens-dlg') || !!$('#bell-panel') ||
+    return RT.dirty || BF.dirty || OB.dirty || OB.saving || SU.dirty || SU.saving || ((SU.ed || SU.baru) && !!$('#suf')) || !!($('#modal-root') && $('#modal-root').firstChild) || !!$('.ui-confirm') || !!$('.sens-dlg') || !!$('#bell-panel') ||
       !!(a && c && c.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
   }
   function rerender() {
@@ -3698,12 +3703,42 @@
   function suCall(action, p, then) { var seq = ++S.pageSeq; return call(action, Object.assign({ year: SM.d.year }, p)).then(function (r) { if (seq !== S.pageSeq) return; if (!r.ok) return r.code === 'ENTITLEMENT' ? lockedPage(SM.m, r) : errorBox(r); then(r); }); }
   function suPage(key, m, fn) { SU.m[key] = m || SU.m[key]; if (m && m.state === 'LOCKED') return PAGES.modul(m); SM.m = SU.m[key]; smLoad(function () { if (!SM.d.ack) return smAck(); if (!smCls(SM.cls)) return suNoClass(); fn(); }); }
 
+  /** Pakej kelas (Pelan P3, Bahagian A): status, draf dan versi semua murid dalam satu jawapan, dalam memori halaman sahaja. Murid seterusnya dibuka tanpa menunggu pelayan. */
+  function suKelas(then) {
+    var p = Object.assign({ classId: SM.cls }, suPeriod());
+    suCall('sum.kelas', p, function (r) { suSet(r); rcAlias('sum.kelas', Object.assign({ year: SM.d.year }, p), { year: SM.d.year, classId: r.classId, from: r.from, to: r.to }); then(r); });
+  }
+  /** Satu rumusan daripada pakej, dalam bentuk jawapan sum.open. null = tiada dalam pakej (murid tidak aktif atau pakej tamat). */
+  function suItem(r, type, sid) {
+    var it = type === 'G' ? r.G : r.I.filter(function (x) { return x.s === sid; })[0], si = r.S.indexOf(sid); if (!it) return null;
+    return { ok: true, year: r.year, type: type, sid: it.s, classId: r.classId, classLabel: r.classLabel, level: r.level, grade: r.grade, from: r.from, to: r.to, terms: r.terms, pick: it.pick, canWrite: r.canWrite, approved: r.approved, notes: r.notes,
+      recs: it.recs.map(function (i) { var q = r.R[i]; return type === 'I' ? { id: q[0], on: q[1], p: q[2], m: q[4] ? q[3].charAt(si) : q[3] } : { on: q[1], p: q[2], g: q[4] ? 1 : 0 }; }), draft: it.draft, id: it.id, v: it.v, versions: it.versions };
+  }
+  /** Peraturan yang sama seperti obsNoteNorm_ pelayan. */
+  function suNorm(v) { return String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200b-\u200f\u2028-\u202e\ufeff]/g, ' ').trim(); }
+  function suForget() { Object.keys(RC.map).forEach(function (k) { if (k.indexOf('sum.kelas|') === 0) delete RC.map[k]; }); }
+  /** Selepas simpanan berjaya: kemas kini pakej dalam memori dengan versi yang ditulis pelayan. false = tidak dapat dikemas kini (muat semula daripada pelayan). */
+  function suPatch(o, r, T) {
+    var sid = o.sid, ok = false, siap = [];
+    if (!r.rows) { suForget(); return false; }
+    var baru = r.rows.map(function (q) {
+      var g = q.kind === 'GENERATED'; return { no: q.no, kind: q.kind, at: q.at, lines: g ? o.draft.lines : o.draft.lines.map(function (l, i) { return { t: l.t, e: l.e, text: suNorm(T.t[i]), src: l.src }; }), extra: g ? '' : suNorm(T.extra), pick: o.pick, by: o.draft.by, n: o.draft.n, total: o.draft.total, stale: false };
+    });
+    Object.keys(RC.map).forEach(function (k) {
+      var e = RC.map[k], P = e.res; if (k.indexOf('sum.kelas|') !== 0 || P.classId !== o.classId || P.from !== o.from || P.to !== o.to) return;
+      var it = sid === 'G' ? P.G : P.I.filter(function (x) { return x.s === sid; })[0]; if (!it) { delete RC.map[k]; return; }
+      if (siap.indexOf(P) < 0) { siap.push(P); it.pick = o.pick; it.draft = o.draft; it.id = r.id; it.v = r.version; it.versions = baru.slice().reverse().concat(it.versions); } // entri alias berkongsi objek yang sama
+      e.json = rcJson(P); ok = true;
+    });
+    return ok;
+  }
+
   PAGES['rumusan-individu'] = function (m) { suPage('I', m, suList); };
   function suList() {
     content(suBar() + '<div class="section">' + UI.skeleton(3) + '</div>'); suBarBind(suList);
-    suCall('sum.list', Object.assign({ classId: SM.cls }, suPeriod()), function (r) {
-      suSet(r); var H = {}; r.heads.forEach(function (h) { if (h.t === 'I' && h.from === r.from && h.to === r.to) H[h.s] = h; });
-      var st = smSort(SM.d.students.filter(function (x) { return x.c === SM.cls && x.s === 'ACTIVE'; })), nS = st.filter(function (x) { return (H[x.id] || {}).kind === 'CONFIRMED'; }).length, rek = function (x) { return r.n[x.id] ? r.n[x.id] + ' rekod' : 'Tiada rekod'; }, b = function (x) { var h = H[x.id]; return h ? suBadge(h.kind, h.stale) : r.n[x.id] ? '<span class="badge">Belum disimpan</span>' : ''; };
+    suKelas(function (r) {
+      var H = {}, N = {}; r.I.forEach(function (it) { N[it.s] = it.draft.n; if (it.id && it.versions[0]) H[it.s] = it.versions[0]; }); obCat(r.level); // katalog dipramuat: murid dibuka tanpa menunggu
+      var st = smSort(SM.d.students.filter(function (x) { return x.c === SM.cls && x.s === 'ACTIVE'; })), nS = st.filter(function (x) { return (H[x.id] || {}).kind === 'CONFIRMED'; }).length, rek = function (x) { return N[x.id] ? N[x.id] + ' rekod' : 'Tiada rekod'; }, b = function (x) { var h = H[x.id]; return h ? suBadge(h.kind, h.stale) : N[x.id] ? '<span class="badge">Belum disimpan</span>' : ''; };
       content(suPlaceholder(r.approved) + suBar() + '<div class="section"><p class="small muted">' + esc(suSpan(r.from, r.to)) + ' · ' + nS + ' daripada ' + st.length + ' rumusan disahkan</p>' +
         UI.table({ caption: 'Rumusan individu', empty: 'Belum ada murid aktif dalam kelas ini.', rows: st, label: function (x) { return x.n; }, primary: function (x) { suGo(x.id, 'rumusan-individu'); }, mob: function (x) { return { t: esc(x.n), s: [rek(x)], b: b(x) }; }, cols: [
           { label: 'Nama', html: function (x) { return esc(x.n); } }, { label: 'Pemerhatian', w: 18, html: rek }, { label: 'Rumusan', w: 32, html: b }] }) + '</div>');
@@ -3721,9 +3756,11 @@
   function suReq(type) { return Object.assign({ year: SM.d.year, type: type }, type === 'I' ? { studentId: SU.sid } : { classId: SM.cls }, suPeriod()); }
   function suOpen(type, pick, simpan) {
     content(suBar('', type === 'I') + '<div class="section"><p class="muted" role="status">Menyusun rumusan daripada rekod…</p>' + UI.skeleton(3) + '</div>'); suBarBind(function () { suOpen(type); });
-    var p = suReq(type); if (pick) p.pick = pick;
-    suCall('sum.open', p, function (r) {
-      suSet(r);
+    var p = suReq(type), terus = function () { if (pick) p.pick = pick; suCall('sum.open', p, papar); };
+    if (pick) return terus();
+    suKelas(function (r) { var o = suItem(r, type, SU.sid); if (o) papar(o); else { p = suReq(type); terus(); } });
+    function papar(r) {
+      suSet(r); r.sid = type === 'G' ? 'G' : SU.sid;
       obCat(r.level).then(function (c) {
         if (!c.ok) return errorBox(c);
         var v = r.versions[0]; SU.o = r; SU.saving = false; SU.dirty = false; SU.ed = false; SU.baru = false;
@@ -3732,7 +3769,7 @@
         if (simpan) { SU.T.t = r.draft.lines.map(function (l, i) { var k = simpan.k[l.t + l.e]; return k === undefined ? r.draft.lines[i].text : k; }); SU.T.extra = simpan.extra; SU.dirty = true; SU.ed = true; }
         suRender();
       });
-    });
+    }
   }
   /** Teks pada skrin: { t: [ayat mengikut kedudukan draf], extra }. */
   function suFrom(v) {
@@ -3794,9 +3831,10 @@
   function suSave(confirm, btn) {
     var o = SU.o, T = SU.T; if (SU.saving) return; SU.saving = true; busy(btn, true, confirm ? 'Mengesahkan…' : 'Menyimpan…'); showErrors($('#suf'), null); $all('#suf textarea, #su button').forEach(function (e) { if (e !== btn) e.disabled = true; });
     return call('sum.save', Object.assign(suReq(o.type), { from: o.from, to: o.to, pick: o.pick, sig: o.draft.sig, texts: T.t, extra: T.extra, confirm: confirm, baseVersion: o.v }), { write: true }).then(function (r) {
-      SU.saving = false; if (SU.o !== o) return;
+      SU.saving = false; if (r.ok) suPatch(o, r, T); else suForget(); // gagal (cth. rekod berubah di peranti lain): bukaan seterusnya membaca pelayan
+      if (SU.o !== o) return;
       if (!r.ok) { busy(btn, false); $all('#suf textarea, #su button').forEach(function (e) { e.disabled = false; }); return showErrors($('#suf'), r); }
-      SU.dirty = false; toast(confirm ? 'Rumusan disahkan.' : 'Draf disimpan.'); suOpen(o.type);
+      SU.dirty = false; SU.ed = false; toast(confirm ? 'Rumusan disahkan.' : 'Draf disimpan.'); suOpen(o.type); // daripada memori; tiada muatan semula penuh
     });
   }
   /** Amalan peneguhan dipilih oleh guru sendiri (maksimum 3); KARIS tidak mencadangkannya. */
@@ -3816,7 +3854,7 @@
   PAGES['laporan-kemajuan'] = function (m) { suPage('L', m, lpLoad); };
   function lpLoad() {
     content(suBar() + '<div class="section"><p class="muted" role="status">Menyediakan laporan…</p>' + UI.skeleton(3) + '</div>'); suBarBind(lpLoad);
-    suCall('sum.report', Object.assign({ classId: SM.cls }, suPeriod()), function (r) { suSet(r); SU.r = r; SU.one = ''; lpRender(); });
+    var lpP = Object.assign({ year: SM.d.year, classId: SM.cls }, suPeriod()); suCall('sum.report', lpP, function (r) { suSet(r); SU.r = r; if (!r.rows.some(function (x) { return x.id === SU.one; })) SU.one = ''; rcAlias('sum.report', lpP, { year: SM.d.year, classId: r.classId, from: r.from, to: r.to }); lpRender(); });
   }
   function lpRows() { var r = SU.r; return r.rows.filter(function (x) { return !SU.one || x.id === SU.one; }); }
   function lpSum(s) { return s ? suText(s.lines, s.extra, false) : ''; }
