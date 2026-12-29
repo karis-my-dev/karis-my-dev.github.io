@@ -119,7 +119,7 @@
     return o;
   }
   function mobCell(spec, r, i) {
-    var m = spec.mob ? spec.mob(r, i) : mobAuto(spec.cols, r, i), exp = !spec.primary && spec.cols.length > 2;
+    var m = spec.mob ? spec.mob(r, i) : mobAuto(spec.cols, r, i), exp = !spec.primary && !spec.noExp && spec.cols.length > 2;
     var inner = '<span class="m-tx"><span class="m-t">' + m.t + '</span><span class="m-s">' + (m.s && m.s.filter(Boolean).length ? '<span class="m-x">' + m.s.filter(Boolean).join(' · ') + '</span>' : '') + (m.b || '') + '</span></span>';
     if (!spec.primary && !exp) return '<td class="m-cell"><span class="m-row">' + inner + '</span></td>';
     return '<td class="m-cell"><button type="button" class="m-row" ' + (exp ? 'data-m-exp aria-expanded="false"' : 'data-m-open') + '>' + inner + '<span class="m-chev" aria-hidden="true"></span></button></td>';
@@ -289,7 +289,34 @@
   window.addEventListener('resize', function () { closeMenu(false); });
   document.addEventListener('scroll', function (e) { if (menuEl && !(e.target.closest && e.target.closest('.rowmenu'))) closeMenu(false); }, true);
 
-  window.KarisUI = Object.freeze({ esc: esc, date: date, dateTime: dateTime, parts: parts, MON: MON, STATUS: STATUS, label: label, badge: badge,
+  // ------------------------------------------------------------ Nota ⓘ (cadangan pemilik 4(b)): satu pop-up; ditutup oleh klik di luar, Esc atau butang yang sama
+  var infoBtn = null, infoEl = null;
+  function info(label, html) {
+    return '<button type="button" class="info-b" data-info="' + esc(html) + '" aria-label="Maklumat: ' + esc(label) + '" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="7.6" r="1.25" fill="currentColor"/><path d="M12 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>';
+  }
+  function closeInfo(focus) {
+    if (!infoEl) return; var b = infoBtn; infoEl.remove(); infoEl = infoBtn = null;
+    b.setAttribute('aria-expanded', 'false'); if (focus && document.contains(b)) b.focus({ preventScroll: true });
+  }
+  function openInfo(b) {
+    infoBtn = b; infoEl = document.createElement('div'); infoEl.className = 'info-pop'; infoEl.tabIndex = -1;
+    infoEl.setAttribute('role', 'note'); infoEl.setAttribute('aria-label', b.getAttribute('aria-label')); infoEl.innerHTML = b.dataset.info; // dibina oleh klien daripada teks tetap dan nilai yang sudah di-escape
+    document.body.appendChild(infoEl); b.setAttribute('aria-expanded', 'true');
+    var r = b.getBoundingClientRect(), w = infoEl.offsetWidth, h = infoEl.offsetHeight, vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    infoEl.style.left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, vw - w - 12)) + 'px';
+    infoEl.style.top = Math.max(12, r.bottom + h + 4 <= vh - 12 ? r.bottom + 4 : r.top - h - 4) + 'px';
+    infoEl.focus({ preventScroll: true });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-info]');
+    if (b) { e.preventDefault(); var sama = b === infoBtn; closeInfo(sama); if (!sama) openInfo(b); return; }
+    if (infoEl && !e.target.closest('.info-pop')) closeInfo(false);
+  }, true);
+  document.addEventListener('keydown', function (e) { if (infoEl && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeInfo(true); } }, true);
+  window.addEventListener('resize', function () { closeInfo(false); });
+  document.addEventListener('scroll', function (e) { if (infoEl && e.target !== infoEl) closeInfo(false); }, true);
+
+  window.KarisUI = Object.freeze({ info: info, closeInfo: closeInfo, esc: esc, date: date, dateTime: dateTime, parts: parts, MON: MON, STATUS: STATUS, label: label, badge: badge,
     titleSchool: titleSchool, abbrSchool: abbrSchool, label2: label2, fitLabels: fitLabels, school: school, cell: cell, clamp: clamp, skeleton: skeleton, empty: empty, error: error,
     table: table, menu: menu, confirm: confirm, filterBar: filterBar, pager: pager, closeMenu: closeMenu, isDialogOpen: function () { return !!dlgOpen; } });
 })();
