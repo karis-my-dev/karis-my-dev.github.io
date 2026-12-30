@@ -266,6 +266,18 @@ td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 #sync::before { content: ''; position: absolute; left: 10px; top: 50%; width: 9px; height: 9px; margin-top: -5px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: syncspin 0.9s linear infinite; }
 #sync.saving { font-weight: 600; }
 #sync.hidden { display: none; }
+#sync.sekat { background: var(--warn-bg); color: var(--warn); }
+#sync.sekat::before { animation: none; border-right-color: currentColor; }
+/* P3: jalur kekal bagi simpanan yang ditolak atau mungkin hilang */
+#q-jalur { position: fixed; left: 0; right: 0; bottom: 0; z-index: 65; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); pointer-events: none; }
+.qj { pointer-events: auto; max-width: 720px; margin: 0 auto; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; box-shadow: var(--shadow); font-size: .9rem; border: 1px solid currentColor; }
+.qj span { flex: 1 1 220px; }
+.qj.err { background: var(--err-bg); color: var(--err); }
+.qj.warn { background: var(--warn-bg); color: var(--warn); }
+.q-it { border-top: 1px solid var(--line, #d8dee6); padding: 12px 0; }
+.q-it h3 { margin: 0 0 4px; font-size: 1rem; }
+.q-it textarea { width: 100%; }
+.q-it .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 @keyframes syncspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #sync::before { animation: none; } }
 .sk-note { margin: 8px 0 0; }

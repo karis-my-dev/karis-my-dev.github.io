@@ -20,6 +20,7 @@ var SHELL = [
   'css/app.css',
   'js/config.js',
   'js/api.js',
+  'js/gilir.js',
   'js/ui.js',
   'js/app.js',
   'js/pdf.js',

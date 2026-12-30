@@ -70,7 +70,7 @@
     opts = opts || {};
     var req = { action: action, token: opts.token || null, payload: payload || {}, opId: undefined, cv: CFG.APP_VERSION }; // cv: versi klien (jawapan "notis perlu dipersetujui" hanya kepada klien yang boleh memaparkannya)
     var sig = opts.write ? action + '|' + (opts.token || '') + '|' + JSON.stringify(req.payload) : '';
-    if (opts.write) req.opId = opIdFor(sig);
+    if (opts.write) req.opId = opts.opId || opIdFor(sig); // opts.opId: baris gilir latar menyimpan pengecamnya sendiri (js/gilir.js)
     var once = !!opts.once, n0 = 0;
     if (once) { // salinan muatan: objek pemanggil tidak diubah
       sig = action + '|' + cap(JSON.stringify(req.payload));
@@ -80,7 +80,7 @@
     if (PERF) req.perf = true;
     var attempt = 0, told = false, waits = once ? RETRY_ONCE : RETRY_DELAYS, netTries = 0, t0 = Date.now();
     function done(res) {
-      if (opts.write || once) {
+      if ((opts.write && !opts.opId) || once) {
         if (res && UNSURE_CODES[res.code]) UNSURE = { sig: sig, opId: once ? req.payload.rid : req.opId, at: Date.now(), n: once ? req.payload.try : 0 };
         else if (UNSURE && UNSURE.sig === sig) UNSURE = null;
       }
@@ -99,7 +99,7 @@
           return sleep(Math.round(waits[attempt++] * (0.5 + Math.random()))).then(go);
         }
         if (sibuk && res.code === 'LOCK_TIMEOUT') res.message = BUSY + ' Kemudian cuba lagi.';
-        if (res && (res.code === 'NETWORK' || res.code === 'SERVER_UNAVAILABLE') && netTries < 2) {
+        if (res && (res.code === 'NETWORK' || res.code === 'SERVER_UNAVAILABLE') && netTries < 2 && !opts.opId) { // baris gilir latar mempunyai jeda dan penunjuknya sendiri
           netTries++;
           return sleep(800 * netTries).then(go);
         }

@@ -42,7 +42,7 @@ const pngSize = b => (b.readUInt32BE(0) === 0x89504e47 ? { w: b.readUInt32BE(16)
   rec('C1', "CSP meta: script-src 'self' sahaja; tiada unsafe-inline/unsafe-eval", /script-src 'self';/.test(csp) && !/unsafe-/.test(csp));
   rec('C2', 'CSP: tiada domain fon/gaya luar (font-src/style-src self)', /font-src 'self';/.test(csp) && /style-src 'self';/.test(csp) && !/googleapis|gstatic/.test(html + read('css/app.css')));
   rec('C3', 'Tiada skrip sebaris, pengendali sebaris atau atribut style dalam HTML', !/<script(?![^>]*src=)[^>]*>/.test(html) && !/\son[a-z]+=/i.test(html) && !/style="/.test(html + read('js/app.js') + read('js/ui.js')));
-  const js = ['js/app.js', 'js/api.js', 'js/ui.js', 'js/config.js', 'sw.js'].map(f => read(f).toString()).join('\n');
+  const js = ['js/app.js', 'js/api.js', 'js/gilir.js', 'js/ui.js', 'js/config.js', 'sw.js'].map(f => read(f).toString()).join('\n');
   const code = js.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   // P1: localStorage dibenarkan HANYA dalam dua fungsi lsGet/lsSet (bahagian "Peranti", app.js); IndexedDB tidak pernah.
   rec('C4', 'localStorage hanya dalam lsGet/lsSet; tiada IndexedDB (komen diabaikan)', !/\bindexedDB\b/.test(code) && !/\blocalStorage\b/.test(code.replace(/function ls[GS]et\([^\n]*/g, '')));

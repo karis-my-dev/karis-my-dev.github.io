@@ -47,14 +47,14 @@
     opts = opts || {};
     touch(true);
     var seq = S.pageSeq;
-    if (opts.write) return wqPush(action, payload);
+    if (opts.write) return Q.ditahan() && /^(privacy|auth)\./.test(action) ? API.call(action, payload, { token: S.token, write: true }).then(function (res) { return checkRes(res, 0, true, S.token); }) : wqPush(action, payload);
     if (RC_READ[action] && S.token) return rcRead(action, payload || {}, seq);
     return rawCall(action, payload, seq, opts);
   }
   function rawCall(action, payload, seq, opts) {
     // Bacaan selepas tulisan yang belum selesai menunggu tulisan itu (cth. cetak selepas simpan optimistik).
     var tok = S.token;
-    return whenIdle().then(function () { return API.call(action, payload, { token: S.token, once: !!(opts && opts.once), onBusy: opts && opts.onBusy }); }).then(function (res) { return checkRes(res, seq, false, tok); });
+    return whenIdle(action).then(function (sedia) { if (!sedia) return qLuar(); return API.call(action, payload, { token: S.token, once: !!(opts && opts.once), onBusy: opts && opts.onBusy }); }).then(function (res) { return checkRes(res, seq, false, tok); });
   }
   function checkRes(res, seq, write, tok) {
     if (tok && tok !== S.token) return new Promise(function () {}); // E-3: jawapan sesi lama selepas log keluar segera tidak menyentuh sesi baharu
@@ -109,6 +109,16 @@
       if (hit && k.indexOf('catalog.load|') !== 0) delete RC.map[k];
     });
   }
+  /** Simpan di latar: senarai yang sudah dikemas kini pada skrin dikekalkan dan disemak semula selepas pelayan mengesahkan. Rumusan dan pemerhatian dikira daripada
+   *  rekod lain, jadi dibuang apabila sumbernya berubah. */
+  function rcLapuk(action) {
+    var g = (/^(\w+)\./.exec(action) || [])[1]; RC.gen++; PP = {};
+    Object.keys(RC.map).forEach(function (k) {
+      var a = k.split('|')[0]; if (!kena(action, a)) return;
+      if (g === 'sum' && a === 'sum.kelas') return; // dikemas kini oleh suPatch
+      if (/^sum\./.test(a) ? g !== 'sum' || a === 'sum.report' : /^obs\.(history|unseen)$/.test(a)) delete RC.map[k]; else RC.map[k].at = 0;
+    });
+  }
   function rcRead(action, payload, seq) {
     rcTok(); rcSweep();
     var k = rcKey(action, payload), e = RC.map[k];
@@ -122,14 +132,15 @@
       if (tok !== S.token) return new Promise(function () {});
       return r ? checkRes(r, seq, false, tok) : rcRead(action, payload, seq);
     });
-    return whenIdle().then(function () { g = RC.gen; return API.call(action, payload, { token: S.token }); }).then(function (res) {
+    return whenIdle(action).then(function (sedia) { g = RC.gen; return sedia ? API.call(action, payload, { token: S.token }) : qLuar(); }).then(function (res) {
       if (res && res.ok && g === RC.gen && RC.tok === S.token) rcPut(k, res); // tulisan berlaku semasa bacaan → jangan cache (mungkin lapuk)
       return checkRes(res, seq, false, tok);
     });
   }
   function rcRevalidate(k, action, payload, seq) {
     var e = RC.map[k]; e.busy = true; RC.reval++; syncInd();
-    whenIdle().then(function () {
+    whenIdle(action).then(function (sedia) {
+      if (!sedia) { e.busy = false; RC.reval--; syncInd(); return; } // perubahan belum sampai ke pelayan: paparan tempatan kekal
       var g = RC.gen, tok = S.token;
       return API.call(action, payload, { token: tok }).then(function (res) {
         e.busy = false; RC.reval--; syncInd();
@@ -160,32 +171,120 @@
     setTimeout(function () { window.scrollTo(0, y); if (c) c.scrollTop = st; }, 0);
   }
 
-  // C4 — gilir tulisan bersiri. Muatan boleh berupa fungsi (dinilai apabila giliran tiba: versi rekod terkini selepas tulisan
-  // sebelumnya). Tulisan berisiko (padam, nyahaktif, pembayaran, Muktamad/Lengkap, keputusan SA) tetap menunggu jawapan pelayan.
-  var WQ = { pending: 0, tail: Promise.resolve(), waiters: [], failed: 0 };
+  // C4 / P3 — baris gilir simpanan (js/gilir.js). Satu turutan bagi semua tulisan. Simpanan latar (S.bg, suis pelayan SAVE_BACKGROUND) dipaparkan serta-merta;
+  // tindakan berisiko (padam, nyahaktif, pembayaran, Muktamad/Lengkap, keputusan SA) tetap menunggu jawapan pelayan.
+  var Q = window.KarisGilir({
+    hantar: function (action, p, tok, op, bg) { return API.call(action, p, { token: tok, write: true, opId: bg ? op : undefined, onBusy: bg ? null : toast }).then(function (r) { if (r && r.bg === false) S.bg = false; return r; }); },
+    uid: API.uid, ubah: function () { qUbah(); },
+    tahan: function (r) {
+      if (r.code === 'SESSION_EXPIRED') return S.token ? endSession('Sesi anda telah tamat. Sila log masuk semula.') : undefined;
+      if (r.code === 'MUST_CHANGE_PASSWORD') return renderMustChange();
+      privacyGate().then(function (ok) { if (ok && S.token) { rcDrop(''); Q.sambung(S.token); toast('Terima kasih. Perubahan anda sedang dihantar.'); } });
+    }
+  });
+  var WQ = { waiters: [], failed: 0 };
+  Object.defineProperty(WQ, 'pending', { get: function () { return Q.n(); } });
   function wqPush(action, payload) {
-    var tok = S.token;
-    rcTok(); rcDrop(action);
-    WQ.pending++; syncInd();
-    var p = WQ.tail.then(function () {
-      return API.call(action, typeof payload === 'function' ? payload() : payload, { token: tok, write: true, onBusy: toast });
-    });
-    WQ.tail = p.then(function () {}, function () {});
-    WQ.tail.then(function () {
-      WQ.pending--; rcDrop(action); syncInd();
-      if (!WQ.pending) { var w = WQ.waiters; WQ.waiters = []; w.forEach(function (f) { f(); }); }
-    });
-    return p.then(function (res) { return checkRes(res, 0, true, tok); });
+    var tok = S.token; rcTok(); rcDrop(action);
+    return Q.push({ action: action, p: payload || {}, tok: tok }).then(function (res) { rcDrop(action); return res && res.code === 'QUEUE' ? res : checkRes(res, 0, true, tok); });
   }
-  function whenIdle() { return WQ.pending ? new Promise(function (r) { WQ.waiters.push(r); }) : Promise.resolve(); }
-  /** Simpan optimistik: UI dikemas kini serta-merta; onFail memulihkan keadaan dan memaparkan ralat. */
-  function optimistic(action, payloadFn, onOk, onFail) {
+  /** Adakah tulisan ini mengubah jawapan bacaan itu? Bacaan yang tidak terjejas tidak perlu menunggu. */
+  function kena(tulis, baca) {
+    if (!baca || baca === 'catalog.load' || /^(school|public|auth)\./.test(baca)) return !baca;
+    var g = (/^(bank|student|obs|sum|class|form|plan)\./.exec(tulis || '') || [])[1], bank = /^bank\./.test(baca);
+    return !g ? true : g === 'bank' ? bank : g === 'student' ? /^(student|obs|sum|ana)\./.test(baca) : g === 'obs' ? /^(obs|sum|ana)\./.test(baca) : g === 'sum' ? /^(sum|ana)\./.test(baca) : !bank;
+  }
+  /** Tunggu tulisan yang menjejaskan bacaan ini (tanpa action: semua tulisan). Janji false = baris gilir tersekat kerana talian; jangan baca pelayan. */
+  function whenIdle(action) {
+    var perlu = function () { return Q.ada(function (y) { return kena(y.action, action); }); };
+    if (!perlu()) return Promise.resolve(true); if (Q.sekat()) return Promise.resolve(false);
+    return new Promise(function (r) { WQ.waiters.push(function () { if (perlu() && !Q.sekat()) return false; r(!perlu()); return true; }); });
+  }
+  function qLuar() { return { ok: false, code: 'OFFLINE', message: 'Perubahan terbaharu anda belum sampai ke pelayan. Data dimuatkan semula apabila sambungan pulih.' }; }
+  function qUbah() {
+    WQ.waiters = WQ.waiters.filter(function (f) { return !f(); });
+    qTanda(); syncInd(); qJalur();
+  }
+  /** Simpan optimistik: UI dikemas kini serta-merta; onFail memulihkan keadaan dan memaparkan ralat. x (P3): { p, key, id, nid, idf, vf, label, isi, buka, buang } → simpan di latar. */
+  function optimistic(action, payloadFn, onOk, onFail, x) {
+    if (S.bg && x) return simpanLatar(action, Object.assign({ onOk: onOk }, x));
     call(action, payloadFn, { write: true }).then(function (r) {
       if (r && r.ok) return onOk && onOk(r);
       WQ.failed++;
       if (onFail) onFail(r || {}); else toast('Perubahan TIDAK disimpan: ' + ((r && r.message) || 'Ralat.'));
     }, function () { WQ.failed++; });
   }
+  /** Simpan di latar. Skrin mesti sudah dikemas kini oleh pemanggil; cache senarai dikekalkan dan disemak semula selepas pelayan mengesahkan. */
+  function simpanLatar(action, x) {
+    var tok = S.token; touch(true); rcTok(); rcLapuk(action);
+    var ok = x.onOk;
+    return Q.push(Object.assign({ vf: 'baseVersion' }, x, { action: action, tok: tok, bg: true, onOk: function (r) { rcLapuk(action); takeBell(r); if (S.token && ok) ok(r); },
+      onTolak: function (r) { if (/^sum\./.test(action)) suForget(); if (x.onTolak) x.onTolak(r); qDialogKira(); } }));
+  }
+  /** UUID v4 bagi ID rekod baharu; pelayan menolak ID yang sudah digunakan oleh guru lain. */
+  function uuid() {
+    if (window.crypto.randomUUID) return crypto.randomUUID();
+    var b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
+    var h = Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join('-');
+  }
+  // PD-P-15: jika aplikasi ditutup sebelum pelayan mengesahkan, peranti hanya mengingati BILANGAN dan MASA (tiada nama, tiada kandungan), supaya guru diberitahu.
+  var QT = 'karis.q', TAB = (function () { var t = null; try { t = sessionStorage.getItem('karis.tab'); if (!t) sessionStorage.setItem('karis.tab', t = API.uid()); } catch (e) { t = API.uid(); } return t; })();
+  var qLama = null, qKunci = null, qSekat = false;
+  /** Baris gilir dibuang tanpa pilihan guru (tertahan terlalu lama, atau akaun lain log masuk): tanda bilangan dan masa dikekalkan untuk amaran. */
+  function qBuangSenyap() { var m = lsGet(QT) || {}; if (m[TAB]) { m['x' + API.uid().slice(0, 8)] = m[TAB]; delete m[TAB]; lsSet(QT, m); } Q.kosong(); }
+  function qTanda() {
+    var n = Q.bg() + Q.tolak().length, m = lsGet(QT) || {}, ada = m[TAB], sejak = $('#content [data-ui-retry]') && !Q.n() && qSekat; qSekat = Q.sekat();
+    if (sejak && S.route) setTimeout(function () { if ($('#content [data-ui-retry]')) go(S.route); }, 0); // talian pulih: skrin yang gagal dimuatkan dibuka semula
+    if (qLama && qLama.tab === TAB) return; // amaran daripada bukaan sebelumnya belum dibaca: jangan ditimpa
+    if (!n) { if (ada) { delete m[TAB]; lsSet(QT, Object.keys(m).length ? m : null); } if (qKunci) { qKunci(); qKunci = null; } return; }
+    if (!ada || ada.n !== n) { m[TAB] = { n: n, at: Q.sejak() }; lsSet(QT, m); }
+    if (!qKunci && navigator.locks) { qKunci = function () {}; navigator.locks.request('karis.q.' + TAB, function () { return new Promise(function (r) { qKunci = r; if (!Q.bg() && !Q.tolak().length) r(); }); }).catch(function () {}); } // tab lain tahu tab ini masih hidup
+  }
+  /** Semasa aplikasi dibuka: tanda daripada tab yang sudah ditutup atau dimuat semula. */
+  function qSemakLama() {
+    var m = lsGet(QT); if (!m || qLama || !S.me || S.me.role !== 'TEACHER') return;
+    (navigator.locks ? navigator.locks.query().then(function (q) { return (q.held || []).map(function (x) { return x.name; }); }, function () { return []; }) : Promise.resolve([])).then(function (hidup) {
+      var k = Object.keys(m).filter(function (t) { return t === TAB ? !Q.bg() && !Q.tolak().length : hidup.indexOf('karis.q.' + t) < 0; }); if (!k.length || qLama) return;
+      qLama = { n: k.reduce(function (a, t) { return a + m[t].n; }, 0), at: Math.min.apply(null, k.map(function (t) { return m[t].at; })), k: k, tab: k.indexOf(TAB) >= 0 ? TAB : '' }; qJalur();
+    });
+  }
+  function qJam(ms) { return fmtTs(new Date(ms).toISOString()); }
+  /** Jalur kekal di bawah skrin: simpanan ditolak (merah) atau simpanan lama yang mungkin hilang (kuning). */
+  function qJalur() {
+    var el = $('#q-jalur'), T = S.token ? Q.tolak() : [], h = '';
+    if (T.length) h = '<div class="qj err" role="alert"><span><b>' + T.length + ' perubahan TIDAK disimpan.</b> Isi anda masih ada pada peranti ini.</span><button type="button" class="btn sm" id="qj-lihat">Lihat</button></div>';
+    else if (qLama && S.token && S.me) h = '<div class="qj warn" role="alert"><span><b>' + qLama.n + ' perubahan pada ' + esc(qJam(qLama.at)) + ' mungkin tidak disimpan.</b> KARIS ditutup sebelum pelayan mengesahkannya. Semak rekod terakhir anda.</span><button type="button" class="btn sm" id="qj-ok">Faham</button></div>';
+    if (!h) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'q-jalur'; el.className = 'noprint'; document.body.appendChild(el); }
+    if (el.dataset.h === h) return; el.dataset.h = h; el.innerHTML = h;
+    if ($('#qj-lihat')) $('#qj-lihat').onclick = qDialog;
+    if ($('#qj-ok')) $('#qj-ok').onclick = function () { var m = lsGet(QT) || {}; qLama.k.forEach(function (t) { delete m[t]; }); qLama = null; lsSet(QT, Object.keys(m).length ? m : null); qTanda(); qJalur(); };
+  }
+  function qDialogKira() { toast('Satu perubahan TIDAK disimpan. Lihat jalur merah di bawah.'); }
+  /** Senarai simpanan yang ditolak. Guru memilih; tiada timpaan dan tiada kehilangan senyap. */
+  function qDialog() {
+    var T = Q.tolak(); if (!T.length) return closeModal();
+    openModal('<h2>Perubahan yang tidak disimpan</h2>' + T.map(function (it, i) {
+      var r = it.res || {}, lain = r.code === 'CONFLICT' && r.v, e = r.errors ? Object.keys(r.errors).map(function (k) { return r.errors[k]; }).join(' ') : '';
+      return '<div class="q-it" data-i="' + i + '"><h3>' + esc(it.label || 'Perubahan') + '</h3><p>' + esc(lain ? 'Rekod ini telah diubah di peranti lain selepas anda membukanya. Pilih versi yang hendak digunakan.' : e || r.message || 'Pelayan menolak simpanan ini.') + '</p>' +
+        (it.isi ? '<details><summary>Isi yang anda taip</summary><textarea rows="4" readonly>' + esc(it.isi) + '</textarea></details>' : '') + '<div class="acts">' +
+        (lain ? '<button type="button" class="btn primary sm" data-q="saya">Guna versi saya</button><button type="button" class="btn sm" data-q="buang">Guna versi peranti lain</button>'
+          : '<button type="button" class="btn primary sm" data-q="cuba">' + (r.code === 'DUPLICATE' ? 'Simpan juga' : 'Cuba semula') + '</button>' + (it.buka ? '<button type="button" class="btn sm" data-q="buka">Buka semula</button>' : '') + '<button type="button" class="btn sm" data-q="buang">Buang</button>') + '</div></div>';
+    }).join('') + '<div class="modal-actions"><button type="button" class="btn" id="mclose">Tutup</button></div>', true);
+    $('#mclose').onclick = closeModal;
+    $all('.q-it [data-q]').forEach(function (b) { b.onclick = function () {
+      var it = T[Number(b.closest('.q-it').dataset.i)], q = b.dataset.q, r = it.res || {};
+      if (q === 'buka') { closeModal(); return it.buka(it); }
+      if (q === 'buang') return UI.confirm({ title: 'Buang perubahan ini?', body: r.code === 'CONFLICT' ? 'Versi anda dibuang dan versi peranti lain dikekalkan.' : 'Isi yang belum disimpan akan hilang.', ok: 'Ya, buang' }).then(function (ok) {
+        if (!ok) return; Q.buang(it); closeModal(); rcDrop(it.action); if (/^student\./.test(it.action)) SM.d = null; if (Q.tolak().length) qDialog(); else if (S.route && !pageBusy()) rerender();
+      });
+      if (r.code === 'DUPLICATE') it.p.dupOk = true;
+      Q.cubaSemula(it, q === 'saya' ? r.v : 0); closeModal(); toast('Menghantar semula…'); if (Q.tolak().length) qDialog();
+    }; });
+  }
+  ['online', 'focus', 'pageshow'].forEach(function (ev) { window.addEventListener(ev, function () { Q.bangun(); }); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') Q.bangun(); });
   // Iterasi 8A — penghantaran latar yang mesti sampai (log keluar, AUDIT cetak): dicuba semula dengan token asal walaupun skrin telah bertukar.
   var BG = { tail: Promise.resolve() }, BG_WAIT = [2000, 5000, 15000, 30000, 60000];
   function bgSend(action, payload, tok) {
@@ -208,12 +307,13 @@
     var k = printKey(action, payload, ver), e = PP[k], tok = S.token;
     if (!tok || (e && Date.now() - e.at < 300000)) return;
     var ne = { at: Date.now() };
-    ne.p = whenIdle().then(function () { return API.call(action, Object.assign({}, payload, { peek: true }), { token: tok }); })
+    ne.p = whenIdle(action).then(function (sedia) { return sedia ? API.call(action, Object.assign({}, payload, { peek: true }), { token: tok }) : null; })
       .then(function (r) { if (!r || !r.ok) { if (PP[k] === ne) delete PP[k]; return null; } return r; });
     PP[k] = ne;
   }
   function printData(action, payload, ver) {
-    return whenIdle().then(function () {
+    return whenIdle(action).then(function (sedia) {
+      if (!sedia) return qLuar();
       var e = PP[printKey(action, payload, ver)], tok = S.token;
       if (!e || Date.now() - e.at >= 300000) return call(action, payload);
       return e.p.then(function (r) {
@@ -232,19 +332,19 @@
   function syncInd() {
     var el = $('#sync');
     if (!el) { el = document.createElement('div'); el.id = 'sync'; el.className = 'sync hidden'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
-    var txt = WQ.pending ? 'Menyimpan…' : (RC.reval ? 'Mengemas kini…' : '');
+    var nb = Q.bg(), txt = Q.ditahan() ? '' : Q.sekat() ? nb + ' perubahan menunggu ' + (navigator.onLine === false || /^(NETWORK|OFFLINE|TIMEOUT)$/.test(Q.sebab()) ? 'sambungan internet' : 'pelayan') : Q.tunggu() ? 'Menyimpan…' : nb ? 'Menyegerakkan ' + nb + ' perubahan…' : (RC.reval ? 'Mengemas kini…' : '');
     if (el.textContent !== txt) el.textContent = txt;
     el.classList.toggle('hidden', !txt);
-    el.classList.toggle('saving', !!WQ.pending);
+    el.classList.toggle('saving', !!WQ.pending); el.classList.toggle('sekat', Q.sekat() && nb > 0);
   }
   window.addEventListener('beforeunload', function (e) {
-    if (WQ.pending) { e.preventDefault(); e.returnValue = 'Perubahan masih disimpan. Tunggu sehingga "Menyimpan…" hilang.'; return e.returnValue; }
+    if (WQ.pending || Q.tolak().length) { e.preventDefault(); e.returnValue = 'Perubahan masih disimpan. Tunggu sehingga "Menyimpan…" hilang.'; return e.returnValue; }
   });
   // Ujian Iterasi 5C (DEV SAHAJA): akses baca ke keadaan cache/gilir dan panggilan aplikasi. Tiada dalam binaan PROD (ENV gate).
   if (CFG.ENV === 'DEV') window.__KARIS_TEST__ = Object.freeze({
     call: function (a, p, o) { return call(a, p, o); }, rcKeys: function () { return Object.keys(RC.map); },
     rcGet: function (a, p) { var e = RC.map[rcKey(a, p)]; return e ? JSON.parse(e.json) : null; },
-    gen: function () { return RC.gen; }, pending: function () { return WQ.pending; }, start: function (t) { startSession(t); },
+    gen: function () { return RC.gen; }, pending: function () { return WQ.pending; }, bad: function () { return Q.tolak().length; }, borang: function (c) { newForm(c); }, latar: function (v) { if (v !== undefined) S.bg = v; return !!S.bg; }, start: function (t) { startSession(t); },
     idle: function (min) { S.lastAct = Date.now() - min * 60000; }, tick: function () { idleTick(); }, resume: function (min) { S.freshAt = Date.now() - min * 60000; onResume(); }, preloaded: function () { return PRE.done; }
   });
   // C2 — pramuat skrin biasa selepas log masuk (berturut, di latar; diteruskan walaupun pengguna menavigasi). Berhenti jika token bertukar.
@@ -280,7 +380,7 @@
     var tok = S.token, g;
     list = list.filter(function (x) { if (!x) return false; x.k = rcKey(x[0], x[1]); return !RC.map[x.k] && !RC.fly[x.k]; });
     if (!list.length || !tok) return Promise.resolve();
-    var all = whenIdle().then(function () { g = RC.gen; return API.call('preload.load', { calls: list.map(function (x) { return { a: x[0], p: x[1] }; }) }, { token: tok }); });
+    var all = whenIdle().then(function (sedia) { g = RC.gen; if (!sedia) return null; return API.call('preload.load', { calls: list.map(function (x) { return { a: x[0], p: x[1] }; }) }, { token: tok }); });
     list.forEach(function (x, i) {
       var me = RC.fly[x.k] = all.then(function (r) {
         var v = r && r.ok && r.res && r.res[i];
@@ -391,7 +491,7 @@
       }
       if (res.me.mustChange || res.privacy) { lsSet(DEV_COPY, null); S.copy = null; return enter(tok, res); }
       if (!$('#shell') || !S.me) return enter(tok, res);
-      if (g !== RC.gen) return refreshSession(); // guru menyimpan sesuatu semasa menunggu: jawapan ini mungkin lapuk
+      if (g !== RC.gen) { if (Q.sekat()) { copyNote('Menunggu sambungan.'); return; } return whenIdle().then(refreshSession); } // guru menyimpan sesuatu semasa menunggu: jawapan ini mungkin lapuk
       var y0 = S.years && S.years.selected;
       takeSession(res); renderNav(); renderYear();
       if (y0 !== undefined && S.years && S.years.selected !== y0) rcDrop('');
@@ -696,7 +796,9 @@
     }).catch(function () {});
   }
   function takeSession(res) {
-    S.me = res.me; S.nav = res.nav || []; S.years = res.years || null; S.sub = res.sub || (res.dashboard && res.dashboard.subscription); S.idleMin = res.idleMinutes || 60; if (res.texts) S.texts = res.texts; S.freshAt = Date.now(); takeBell(res);
+    S.me = res.me; S.nav = res.nav || []; S.years = res.years || null; S.sub = res.sub || (res.dashboard && res.dashboard.subscription); S.idleMin = res.idleMinutes || 60; if (res.texts) S.texts = res.texts; S.bg = res.bg === true; S.freshAt = Date.now(); takeBell(res);
+    if (Q.ditahan() && S.token) { if (Q.milik === S.me.username) Q.sambung(S.token); else qBuangSenyap(); } // hanya guru yang sama menghantar perubahan yang tertahan
+    setTimeout(qSemakLama, 0);
   }
   function enter(token, res) {
     S.me = res.me; S.boot = null; S.copy = null;
@@ -758,7 +860,8 @@
     var pg = $('#pv-gate'); if (pg) { pg.remove(); pvOpen = null; }
     var k = lsGet(DEV_KEEP); if (k && k.t === S.token) devWipe(); // sesi tab lain (akaun lain) tidak disentuh
     bellReset(); $all('.sens-dlg').forEach(function (x) { x.remove(); });
-    S.token = null; S.me = null; S.keep = false; S.copy = null; S.dash = null; S.kh = ''; S.boot = null; S.refreshing = null; store('karis.t', null);
+    if (Q.n() || Q.tolak().length) { if (!Q.milik || S.me) Q.milik = S.me && S.me.username; Q.tahan(); msg = (msg ? msg + ' ' : '') + (Q.bg() + Q.tolak().length) + ' perubahan belum dihantar. Log masuk dengan akaun yang sama pada peranti ini untuk menghantarnya.'; clearTimeout(Q.luput); Q.luput = setTimeout(function () { if (!S.token) qBuangSenyap(); }, 1800000); }
+    S.token = null; S.me = null; S.bg = false; S.keep = false; S.copy = null; S.dash = null; S.kh = ''; S.boot = null; S.refreshing = null; store('karis.t', null);
     RC.map = {}; RC.fly = {}; PP = {}; RC.tok = null; RC.gen++; SM.d = null; SM.q = ''; SM.id = ''; suClear(); SU.sid = ''; OB.req = null; OB.f = null; OB.L = null; OB.dirty = false; OB.saving = false;
     var pr = $('#print-root'); if (pr) pr.innerHTML = '';
     renderLogin(msg, kind || 'info');
@@ -768,11 +871,14 @@
     // PD-5C-1: tulisan latar belum selesai → amaran sebelum log keluar (log keluar automatik menunggu tulisan selesai).
     if (auto !== true && SU.dirty && !SU.saving) return UI.confirm({ title: 'Rumusan belum disimpan', body: 'Suntingan yang belum disimpan akan hilang.', ok: 'Log keluar juga' }).then(function (ok) { if (ok) { SU.dirty = false; logout(); } });
     if (auto !== true && OB.dirty && !OB.saving) return UI.confirm({ title: 'Pemerhatian belum disimpan', body: 'Tanda dan catatan yang belum disimpan akan hilang.', ok: 'Log keluar juga' }).then(function (ok) { if (ok) { OB.dirty = false; logout(); } });
-    if (WQ.pending) {
+    var nq = Q.n() + Q.tolak().length;
+    if (nq && !(auto === true && (Q.sekat() || !Q.n()))) { // automatik dan tersekat: tidak menunggu tanpa had; tanda bilangan dan masa kekal
       if (auto === true) return whenIdle().then(function () { logout(true); });
-      return UI.confirm({ title: 'Perubahan masih disimpan', body: 'Ada perubahan yang belum selesai disimpan. Jika anda log keluar sekarang, perubahan itu mungkin tidak disimpan.', ok: 'Log keluar juga' })
-        .then(function (ok) { if (ok) doLogout(); });
+      return UI.confirm(S.bg ? { title: 'Perubahan belum disimpan', body: nq + ' perubahan belum disahkan oleh pelayan. Tunggu sehingga selesai, atau log keluar dan buang perubahan itu.', ok: 'Log keluar dan buang', cancel: 'Tunggu' }
+        : { title: 'Perubahan masih disimpan', body: 'Ada perubahan yang belum selesai disimpan. Jika anda log keluar sekarang, perubahan itu mungkin tidak disimpan.', ok: 'Log keluar juga' })
+        .then(function (ok) { if (ok) { Q.kosong(); doLogout(); } });
     }
+    if (nq) qBuangSenyap();
     doLogout();
   }
   function doLogout() {
@@ -1221,7 +1327,7 @@
       return;
     }
     // C4: navigasi keluar ditahan sehingga tulisan latar selesai; jika tulisan gagal, kekal di skrin ini (ralat dipaparkan).
-    if (WQ.pending && route !== S.route && !force) {
+    if (Q.tunggu() && route !== S.route && !force) {
       var f0 = WQ.failed;
       syncInd(); toast('Menunggu simpanan selesai…');
       whenIdle().then(function () { if (WQ.failed === f0) go(route, initial, false, atas); });
@@ -1414,7 +1520,7 @@
               S.me.fullName = oldName; var un1 = $('.ucard .uname'); if (un1) un1.textContent = oldName;
               if (S.route === 'profil' && document.contains(form)) showErrors(form, r);
               toast('Profil TIDAK disimpan: ' + (r.message || 'Ralat.'));
-            });
+            }, { p: Object.assign({}, d), key: 'profil', id: 'profil', vf: 'version', label: 'Profil Guru', buka: function () { go('profil'); } });
           return Promise.resolve();
         }
         return call('profile.save', d, { write: true }).then(function (r) {
@@ -2115,6 +2221,7 @@
       sw('lf-pay', L.payment, 'Pembayaran', 'Apabila dibuka, guru boleh memohon pakej dan menghantar bukti. Arahan pembayaran dan e-mel sokongan mesti lengkap dahulu.') +
       sw('lf-trial', L.trial, 'Percubaan percuma', 'Pakej Basic bagi akaun baharu sahaja. Hanya boleh dibuka semasa pembayaran dibuka; menutup pembayaran turut menutup percubaan.') +
       tx('lf-days', 'Tempoh percubaan (hari)', L.trialDays, 'number', '1 hingga 30. Hanya terpakai kepada pendaftaran selepas perubahan.', ' min="1" max="30" step="1"') +
+      (L.saveBg === undefined ? '' : sw('lf-bg', L.saveBg, 'Simpan di latar', 'Guru boleh terus bekerja sementara simpanan dihantar. Jika ditutup, setiap simpanan menunggu jawapan pelayan seperti dahulu.', ['Ya', 'Tidak'])) +
       (L.saMail === undefined ? '' : '<h3 class="h-sub">Makluman e-mel</h3>' + sw('lf-samail', L.saMail, 'E-mel pendaftaran dan bukti bayaran', 'E-mel ringkas kepada Super Admin apabila ada pendaftaran baharu atau bukti bayaran menunggu semakan. Bilangan sahaja, tanpa nama. Maksimum satu e-mel setiap 15 minit.', ['Ya', 'Tidak'])) +
       '<h3 class="h-sub">Pakej yang dijual</h3>' + (r.packages || []).filter(function (p) { return p.sellable; }).map(function (p) { return sw('lf-sale-' + p.id, p.onSale, esc(p.name), 'Apabila ditutup, harga dipaparkan sebagai "—" dan guru tidak boleh memohon pakej ini.'); }).join('') +
       '<h3 class="h-sub">Sokongan</h3>' + tx('lf-mail', 'E-mel sokongan', L.supportEmail, 'email', 'Dipaparkan kepada guru. Memerlukan kata laluan dan kod e-mel.', ' maxlength="120"') +
@@ -2138,6 +2245,7 @@
     var on = function (id, fn) { var f = $(id); if (f) onSubmit(f, function () { return fn(($('input,textarea', f) || {}).value); }); };
     on('#lf-pay', function () { return save('#lf-pay', 'PAYMENT_ENABLED', !L.payment, L.payment ? { title: 'Tutup pembayaran?', body: 'Tutup pembayaran? Guru tidak lagi boleh memohon pakej atau menghantar bukti.' + (L.trial ? ' Percubaan percuma turut ditutup.' : ''), ok: 'Ya, tutup' } : { title: 'Buka pembayaran?', body: 'Buka pembayaran? Semua guru boleh memohon pakej yang dijual serta-merta.', ok: 'Ya, buka' }, 'Tetapan pembayaran disimpan.'); });
     on('#lf-trial', function () { return save('#lf-trial', 'TRIAL_ENABLED', !L.trial, L.trial ? { title: 'Tutup percubaan percuma?', body: 'Tutup percubaan percuma? Pendaftaran baharu tidak lagi menerima percubaan. Percubaan yang sedang berjalan tidak berubah.', ok: 'Ya, tutup' } : { title: 'Buka percubaan percuma?', body: 'Buka percubaan percuma ' + L.trialDays + ' hari bagi setiap pendaftaran baharu?', ok: 'Ya, buka' }, 'Tetapan percubaan disimpan.'); });
+    on('#lf-bg', function () { return save('#lf-bg', 'SAVE_BACKGROUND', !L.saveBg, L.saveBg ? { title: 'Tutup simpan di latar?', body: 'Semua guru akan menunggu jawapan pelayan bagi setiap simpanan. Perubahan yang sedang dihantar tidak hilang.', ok: 'Ya, tutup' } : { title: 'Buka simpan di latar?', body: 'Guru boleh terus bekerja sementara simpanan dihantar.', ok: 'Ya, buka', danger: false }, L.saveBg ? 'Simpan di latar ditutup.' : 'Simpan di latar dibuka.'); });
     on('#lf-samail', function () { return save('#lf-samail', 'SA_NOTIFY_EMAIL', !L.saMail, L.saMail ? { title: 'Hentikan makluman e-mel?', body: 'Hentikan e-mel pendaftaran baharu dan bukti bayaran? Anda perlu menyemak Dashboard sendiri.', ok: 'Ya, hentikan' } : { title: 'Hantar makluman e-mel?', body: 'Hantar e-mel kepada Super Admin apabila ada pendaftaran baharu atau bukti bayaran menunggu semakan? Maksimum satu e-mel setiap 15 minit.', ok: 'Ya, hantar', danger: false }, 'Tetapan makluman e-mel disimpan.'); });
     on('#lf-days', function (v) { return save('#lf-days', 'TRIAL_DAYS', v, { title: 'Tukar tempoh percubaan?', body: 'Tukar tempoh percubaan daripada ' + L.trialDays + ' kepada ' + v + ' hari? Hanya terpakai kepada pendaftaran selepas ini.', ok: 'Ya, tukar', danger: false }, 'Tempoh percubaan disimpan.'); });
     r.packages.forEach(function (p) {
@@ -2813,7 +2921,7 @@
     }
     RT.dirty = false; badge(false);
     var c = rtCoverage(); toast('Disimpan. Liputan ' + c.n + '/' + c.total + '.');
-    optimistic('plan.save', payload, function (r) { p.version = r.version; }, fail);
+    optimistic('plan.save', payload, function (r) { p.version = r.version; }, fail, { p: payload(), key: 'plan|' + p.id, id: p.id, label: 'Rancangan Tahunan ' + (d.gradeLabel || '') + ' ' + d.year, buka: function () { go('rancangan-tahunan'); } });
     return Promise.resolve(true);
   }
   function rtFinalize() {
@@ -2991,6 +3099,12 @@
 
   // ------------------------------------------------------------ Iterasi 3: Pengurusan Kelas, Jadual Sesi, Borang Pelaksanaan Aktiviti
   var MONTHS_MS = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
+  /** Ringkasan jadual, sama seperti scheduleSummary_ di pelayan (ujian unit membandingkan kedua-duanya). */
+  function jdRingkas(S0) {
+    if (!S0.length) return 'Jadual belum ditetapkan';
+    var j = function (t) { var p = t.split(':'); return Number(p[0]) + '.' + p[1]; }, a = S0[0];
+    return S0.map(function (x) { return DAYS_MS[x.day]; }).join(', ') + ' · ' + (S0.every(function (x) { return x.start === a.start && x.end === a.end; }) ? j(a.start) + '-' + j(a.end) : 'masa berbeza') + ' · ' + S0.reduce(function (n, x) { return n + toMin(x.end) - toMin(x.start); }, 0) + ' minit seminggu';
+  }
   var DAYS_MS = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu'];
   var FST = UI.STATUS.form;
   function yearSel() { return S.years ? S.years.selected : 0; }
@@ -3312,7 +3426,7 @@
   function smSet(id, o) { return function (a) { return a.map(function (y) { return y.id === id ? Object.assign({}, y, o) : y; }); }; }
   function smStatus(x, to) {
     toast(to === 'ACTIVE' ? 'Memulihkan…' : 'Mengarkibkan…');
-    call('student.status', { year: SM.d.year, id: x.id, status: to, baseVersion: x.v }, { write: true }).then(function (r) { if (!r.ok) return toast(r.message || 'Ralat.'); smAfter(to === 'ACTIVE' ? 'Murid dipulihkan.' : 'Murid diarkib.', smSet(x.id, { s: to, v: r.version })); });
+    call('student.status', function () { return { year: SM.d.year, id: x.id, status: to, baseVersion: Q.versi(x.id, x.v) }; }, { write: true }).then(function (r) { if (!r.ok) return toast(r.message || 'Ralat.'); smAfter(to === 'ACTIVE' ? 'Murid dipulihkan.' : 'Murid diarkib.', smSet(x.id, { s: to, v: r.version })); });
   }
   /** Padam kekal: pop-up Ya/Batal menamakan murid dan kesan merentas tahun; tidak optimistik; tekan berganda dihalang. */
   function smDelete(list) {
@@ -3344,6 +3458,13 @@
       if (e) return showErrors(form, { ok: false, errors: { name: e } });
       if (dup && again !== n) { again = n; return showErrors(form, { ok: false, errors: { name: 'Nama yang sama wujud dalam kelas ini. Tekan Simpan sekali lagi jika betul.' } }); }
       var p = { year: SM.d.year, classId: v.classId, name: n }; if (x) { p.id = x.id; p.baseVersion = x.v; }
+      if (S.bg) {
+        var nid = x ? '' : uuid(), sid = x ? x.id : 'STU-' + nid, lbl = 'Murid: ' + n + ' (' + (smCls(v.classId) || {}).label + ')';
+        if (!x && smIn(v.classId, 'ACTIVE').length >= SM.d.max) return showErrors(form, { ok: false, message: 'Kelas ini sudah mempunyai ' + SM.d.max + ' murid aktif.' });
+        if (nid) p.nid = nid; SM.cls = v.classId; smAfter(x ? 'Murid dikemas kini.' : 'Murid ditambah.', x ? smSet(sid, { n: n, c: v.classId }) : function (a) { return a.concat([{ id: sid, c: v.classId, n: n, s: 'ACTIVE', v: 1 }]); });
+        simpanLatar('student.save', { p: p, key: 'stu|' + sid, id: sid, nid: nid, idf: 'id', label: lbl, isi: n, onOk: function (r) { if (SM.d) SM.d.students.forEach(function (y) { if (y.id === sid) y.v = Q.versi(sid, r.version); }); } });
+        return Promise.resolve();
+      }
       return call('student.save', p, { write: true }).then(function (r) { if (!r.ok) return showErrors(form, r); SM.cls = v.classId; smAfter(x ? 'Murid dikemas kini.' : 'Murid ditambah.', x ? smSet(x.id, { n: n, c: v.classId, v: r.version }) : function (a) { return a.concat([{ id: r.id, c: v.classId, n: n, s: 'ACTIVE', v: r.version }]); }); });
     });
   }
@@ -3403,6 +3524,12 @@
     onSubmit(form, function () {
       if ($('#sp2').classList.contains('hidden')) return;
       var names = picked().map(function (x) { return x.n; });
+      if (S.bg) {
+        var nids = names.map(uuid);
+        smAfter(names.length + ' murid ditambah.', function (a) { return a.concat(names.map(function (n, i) { return { id: 'STU-' + nids[i], c: k.id, n: n, s: 'ACTIVE', v: 1 }; })); });
+        simpanLatar('student.import', { p: { year: SM.d.year, classId: k.id, names: names, nids: nids }, key: 'imp|' + nids[0], nid: nids[0], label: 'Import ' + names.length + ' murid ke ' + k.label, isi: names.join('\n') });
+        return Promise.resolve();
+      }
       return call('student.import', { year: SM.d.year, classId: k.id, names: names }, { write: true }).then(function (r) { if (!r.ok) return showErrors(form, { ok: false, message: r.message }); smAfter(r.count + ' murid ditambah.', r.ids && r.ids.length === names.length ? function (a) { return a.concat(names.map(function (n, i) { return { id: r.ids[i], c: k.id, n: n, s: 'ACTIVE', v: 1 }; })); } : null); });
     });
   }
@@ -3565,7 +3692,9 @@
           var today = L.today, on = r.on || (q.date && q.date <= today && q.date.slice(0, 4) === String(L.year) ? q.date : today);
           OB.f = { id: q.id || '', v: r.v || 0, cid: cid, sid: r.studentId || q.studentId || '', on: on, p: r.p || q.practice || '', note: r.note || '', marks: Object.assign({}, r.marks), mark: r.mark || '', pick: 'D', rev: r.revisions || [], edit: L.canWrite && (!q.id || r.canWrite), formId: q.formId || '' };
           if (!q.id && !OB.f.p) { var w = obWeek(on); if (w.length === 1) OB.f.p = w[0]; }
-          OB.dirty = false; obForm();
+          var ul = OB.semula; OB.semula = null; OB.dirty = !!ul;
+          if (ul) { var L0 = OB.f; OB.f = Object.assign({}, L0, ul.f, { v: L0.v, id: L0.id, rev: L0.rev, edit: L0.edit }); }
+          obForm();
         });
       });
     });
@@ -3651,12 +3780,26 @@
     var ada = !dupOk && (G ? OB.L.group : OB.L.single).filter(function (r) { return r.id !== f.id && r.on === f.on && r.p === f.p && (G || r.s === f.sid); })[0]; if (ada) return obDup(ada.id);
     var p = { year: SM.d.year, date: f.on, practice: f.p, note: n }; if (G) { p.classId = f.cid; p.marks = f.marks; if (f.formId && !f.id) p.formId = f.formId; } else { p.studentId = f.sid; p.mark = f.mark; }
     if (f.id) { p.id = f.id; p.baseVersion = f.v; } if (dupOk) p.dupOk = true;
+    if (S.bg) return obLatar(p, dupOk);
     var btn = $('#ob-save'), fs = $('#ob-fs'); OB.saving = true; busy(btn, true, 'Menyimpan…'); fs.disabled = true;
     var siap = function () { OB.saving = false; if (OB.f !== f || !document.contains(btn)) return false; busy(btn, false); fs.disabled = false; return true; };
     return call(G ? 'obs.groupSave' : 'obs.singleSave', p, { write: true }).then(function (r) {
       if (!r.ok) { WQ.failed++; if (!siap()) return; if (r.code === 'DUPLICATE') return obDup(r.id); showErrors(form, r); var a = $('.form-alert', form); if (a && !a.classList.contains('hidden')) { a.textContent += ' Tanda dan catatan anda masih ada pada skrin ini.'; a.scrollIntoView({ block: 'center' }); } return; }
       siap(); if (OB.f !== f) return; OB.dirty = false; toast(f.id ? 'Pembetulan disimpan.' : 'Pemerhatian disimpan.'); if (S.route === 'pemerhatian-isi') go(obBack(q));
     }, function () { WQ.failed++; siap(); });
+  }
+  /** P3: tanda dan catatan dipaparkan sebagai disimpan; penghantaran dalam baris gilir memori (tiada nama atau tanda pada storan peranti). */
+  function obLatar(p) {
+    var q = OB.req, f = OB.f, G = q.type === 'G', L = OB.L, nid = f.id ? '' : uuid(), id = f.id || (G ? 'OBG-' : 'OBI-') + nid, c = { D: 0, B: 0, T: 0 };
+    p.marks = p.marks && Object.assign({}, p.marks); if (nid) p.nid = nid;
+    if (G) Object.keys(p.marks).forEach(function (k) { c[p.marks[k]]++; });
+    var row = G ? { id: id, on: f.on, p: f.p, n: c, v: f.v || 1 } : { id: id, on: f.on, p: f.p, s: f.sid, m: f.mark, v: f.v || 1 }, A = G ? L.group : L.single, lama = A.filter(function (x) { return x.id === id; })[0];
+    if (lama) Object.assign(lama, row); else A.push(row);
+    var isi = Object.assign({}, f, { marks: Object.assign({}, f.marks) }), kl = smCls(f.cid);
+    simpanLatar(G ? 'obs.groupSave' : 'obs.singleSave', { p: p, key: 'obs|' + id, id: id, nid: nid, idf: 'id', label: 'Pemerhatian ' + (G ? (kl ? kl.label : 'kelas') : smName(f.sid)) + ', ' + dateMs(f.on), isi: p.note,
+      onOk: function (r) { row.v = r.version; A.forEach(function (x) { if (x.id === id) x.v = r.version; }); },
+      buka: function (it) { OB.semula = { f: isi, nid: it.nid }; Q.buang(it); obGo({ type: q.type, id: it.nid ? '' : id, classId: f.cid, studentId: f.sid, back: obBack(q) }); } });
+    OB.dirty = false; toast(f.id ? 'Pembetulan disimpan.' : 'Pemerhatian disimpan.'); go(obBack(q)); return Promise.resolve();
   }
   function obDup(id) {
     var q = OB.req; openModal('<h2>Rekod yang sama sudah ada</h2><p>Pemerhatian bagi ' + (q.type === 'G' ? 'kelas' : 'murid') + ', amalan dan tarikh ini sudah direkodkan.</p><p class="small muted">Jika anda membuka rekod sedia ada, isian pada skrin ini dibuang.</p>' +
@@ -3738,7 +3881,7 @@
   // ------------------------------------------------------------ Iterasi 9C: rumusan, Laporan Kemajuan (Premium) dan analitik (semua pakej)
   // Draf dikira oleh pelayan daripada rekod setiap kali dibuka. Nama dan teks berada dalam memori halaman sahaja. Setiap simpanan menunggu pelayan.
   var SU = { from: '', to: '', terms: [], own: false, L: null, o: null, r: null, sid: '', ed: false, baru: false, dirty: false, saving: false, m: {} };
-  var SU_KIND = { GENERATED: ['Draf dijana', ''], EDITED: ['Draf disunting', 'info'], CONFIRMED: ['Disahkan', 'ok'] };
+  var SU_KIND = { WAIT: ['Sedang disahkan…', 'info'], GENERATED: ['Draf dijana', ''], EDITED: ['Draf disunting', 'info'], CONFIRMED: ['Disahkan', 'ok'] };
   function suClear() { SU.L = null; SU.o = null; SU.r = null; SU.ed = false; SU.dirty = false; SU.saving = false; }
   window.addEventListener('beforeunload', function (e) { if (SU.dirty) { e.preventDefault(); e.returnValue = ''; } });
   function suBadge(kind, stale) { var k = SU_KIND[kind]; return (k ? '<span class="badge ' + k[1] + '">' + k[0] + '</span>' : '<span class="badge">Belum disimpan</span>') + (stale ? ' <span class="badge warn">Mungkin lapuk</span>' : ''); }
@@ -3804,7 +3947,7 @@
   function suList() {
     content(suBar() + '<div class="section">' + UI.skeleton(3) + '</div>'); suBarBind(suList);
     suKelas(function (r) {
-      var H = {}, N = {}; r.I.forEach(function (it) { N[it.s] = it.draft.n; if (it.id && it.versions[0]) H[it.s] = it.versions[0]; }); obCat(r.level); // katalog dipramuat: murid dibuka tanpa menunggu
+      var H = {}, N = {}; r.I.forEach(function (it) { N[it.s] = it.draft.n; if (it.versions[0]) H[it.s] = it.versions[0]; }); obCat(r.level); // katalog dipramuat: murid dibuka tanpa menunggu
       var st = smSort(SM.d.students.filter(function (x) { return x.c === SM.cls && x.s === 'ACTIVE'; })), nS = st.filter(function (x) { return (H[x.id] || {}).kind === 'CONFIRMED'; }).length, rek = function (x) { return N[x.id] ? N[x.id] + ' rekod' : 'Tiada rekod'; }, b = function (x) { var h = H[x.id]; return h ? suBadge(h.kind, h.stale) : N[x.id] ? '<span class="badge">Belum disimpan</span>' : ''; };
       content(suPlaceholder(r.approved) + suBar() + '<div class="section"><p class="small muted">' + esc(suSpan(r.from, r.to)) + ' · ' + nS + ' daripada ' + st.length + ' rumusan disahkan</p>' +
         UI.table({ caption: 'Rumusan individu', empty: 'Belum ada murid aktif dalam kelas ini.', rows: st, label: function (x) { return x.n; }, primary: function (x) { suGo(x.id, 'rumusan-individu'); }, mob: function (x) { return { t: esc(x.n), s: [rek(x)], b: b(x) }; }, cols: [
@@ -3895,7 +4038,35 @@
       $('#mclose').onclick = closeModal; $('#vc').onclick = function () { closeModal(); suCopy(q.lines, q.extra, false); };
     }; });
   }
+  /** P3: rumusan disimpan di latar. Semasa menunggu, versi sementara dipaparkan; "Disahkan" hanya selepas pelayan menjawab (PD-P-13). */
+  function suLatar(confirm) {
+    var o = SU.o, T = { t: SU.T.t.slice(), extra: SU.T.extra }, v0 = o.versions[0], at = new Date().toISOString(), no = v0 ? v0.no : 0, rows = [], I = o.type === 'I';
+    var nama = I ? smName(SU.sid) : 'kelas ' + o.classLabel, teks = T.t.concat([T.extra]).filter(function (x) { return x; });
+    if (!T.t.some(function (x) { return suNorm(x); })) return showErrors($('#suf'), { ok: false, message: 'Rumusan tidak boleh kosong.' });
+    if (!v0 || v0.stale || (v0.pick || []).join() !== (o.pick || []).join()) rows.push({ no: ++no, kind: 'GENERATED', at: at });
+    if (confirm) rows.push({ no: ++no, kind: 'WAIT', at: at }); else if (suNorm(T.extra) || T.t.some(function (x, i) { return suNorm(x) !== o.draft.lines[i].text; })) rows.push({ no: ++no, kind: 'EDITED', at: at });
+    var id = 'sum|' + [o.type, o.sid, o.classId, o.from, o.to].join('|'), base = o.v, p = Object.assign(suReq(o.type), { from: o.from, to: o.to, pick: o.pick, sig: o.draft.sig, texts: T.t, extra: T.extra, confirm: confirm, baseVersion: base });
+    var ada = suPatch(o, { id: o.id, version: base, rows: rows }, T);
+    simpanLatar('sum.save', { p: p, key: id + (confirm ? '|C' : ''), id: id, label: (confirm ? 'Sahkan rumusan ' : 'Rumusan ') + nama, isi: teks.join('\n'),
+      onOk: function (r) {
+        suKelasItem(o, function (it) { it.id = r.id; it.v = r.version; if (r.rows && r.rows.length === rows.length) rows.forEach(function (w, i) { it.versions.forEach(function (q) { if (q.no === w.no && q.at === at) { q.no = r.rows[i].no; q.kind = r.rows[i].kind; q.at = r.rows[i].at; } }); }); else ada = false; });
+        if (!ada) suForget();
+        if (confirm) { toast('Rumusan ' + nama + ' disahkan.'); suSegar(o); } else if (!ada) suSegar(o);
+      },
+      onTolak: function () { suSegar(o); }, buka: function (it) { Q.buang(it); if (I) { SU.sid = o.sid; go('rumusan-isi'); } else go('rumusan-berkumpulan'); } });
+    SU.dirty = false; SU.ed = false; toast(confirm ? 'Rumusan sedang disahkan. Anda boleh meneruskan kerja.' : 'Draf disimpan.');
+    if (I && confirm) go(CHILD['rumusan-isi'] || 'rumusan-individu'); else suOpen(o.type);
+  }
+  function suKelasItem(o, f) {
+    var siap = []; Object.keys(RC.map).forEach(function (k) {
+      var P = RC.map[k].res; if (k.indexOf('sum.kelas|') !== 0 || P.classId !== o.classId || P.from !== o.from || P.to !== o.to || siap.indexOf(P) >= 0) return;
+      siap.push(P); var it = o.sid === 'G' ? P.G : P.I.filter(function (x) { return x.s === o.sid; })[0]; if (it) f(it);
+    });
+  }
+  /** Paparan rumusan yang terjejas dilukis semula selepas pelayan menjawab, jika guru tidak sedang menyunting. */
+  function suSegar(o) { if (/^rumusan-/.test(S.route) && !pageBusy() && (S.route !== 'rumusan-isi' || SU.sid === o.sid)) rerender(); }
   function suSave(confirm, btn) {
+    if (S.bg) return suLatar(confirm);
     var o = SU.o, T = SU.T; if (SU.saving) return; SU.saving = true; busy(btn, true, confirm ? 'Mengesahkan…' : 'Menyimpan…'); showErrors($('#suf'), null); $all('#suf textarea, #su button').forEach(function (e) { if (e !== btn) e.disabled = true; });
     return call('sum.save', Object.assign(suReq(o.type), { from: o.from, to: o.to, pick: o.pick, sig: o.draft.sig, texts: T.t, extra: T.extra, confirm: confirm, baseVersion: o.v }), { write: true }).then(function (r) {
       SU.saving = false; if (r.ok) suPatch(o, r, T); else suForget(); // gagal (cth. rekod berubah di peranti lain): bukaan seterusnya membaca pelayan
@@ -4048,6 +4219,13 @@
         call('class.archive', { year: yearSel(), classId: k.id, action: act, baseVersion: k.version }, { write: true }).then(function (r) { if (!r.ok) return toast(r.message); toast('Disimpan.'); klLoad(); });
     };
   }
+  /** Pelayan mengesahkan simpanan kelas: guna nilai pelayan, kecuali jika suntingan lebih baharu masih menunggu. */
+  function klSah(k, r) {
+    var c = r.cls || {}, tunggu = Q.ada(function (y) { return y.id === k.id; });
+    var semasa = KL.d && KL.d.classes.filter(function (x) { return x.id === k.id; })[0];
+    [k, semasa].forEach(function (x, i) { if (x && (i === 0 || x !== k)) { if (tunggu) x.version = c.version || r.version; else Object.assign(x, c); } });
+    if (!tunggu && S.route === 'kelas' && KL.d && !pageBusy()) klRender();
+  }
   function klFind(id) { return KL.d.classes.filter(function (k) { return k.id === id; })[0]; }
   function klModal(k) {
     var d = KL.d;
@@ -4069,8 +4247,22 @@
         closeModal(); toast('Kelas disimpan.'); if (S.route === 'kelas') klRender();
         optimistic('class.save', function () { payload.baseVersion = k.version; return payload; },
           function (r) { if (r.cls) Object.assign(k, r.cls); if (S.route === 'kelas' && KL.d) klRender(); },
-          function (r) { k.name = old.name; k.label = old.label; if (S.route === 'kelas' && KL.d) klRender(); toast('Kelas TIDAK disimpan: ' + (r.message || 'Ralat.')); });
+          function (r) { k.name = old.name; k.label = old.label; if (S.route === 'kelas' && KL.d) klRender(); toast('Kelas TIDAK disimpan: ' + (r.message || 'Ralat.')); },
+          { p: payload, key: 'cls|' + k.id, id: k.id, idf: 'classId', label: 'Kelas: ' + k.label, onOk: function (r) { if (r.cls) klSah(k, r); }, buka: function () { klLoad(function () { go('kelas'); }); } });
         return Promise.resolve();
+      }
+      if (S.bg && !k) {
+        var nm = v.name.trim().replace(/\s+/g, ' '), g = payload.grade, GR = d.grades.filter(function (x) { return x.grade === g; })[0], er = {};
+        if (!nm || nm.length > 50) er.name = 'Isi nama kelas (maksimum 50 aksara).'; if (!GR) er.grade = 'Pilih ' + (d.level === 'SM' ? 'Tingkatan 1–5' : 'Tahun 1–6') + '.';
+        if (!Object.keys(er).length && d.classes.some(function (x) { return x.grade === g && x.name.toLowerCase() === nm.toLowerCase(); })) er.name = 'Kelas "' + nm + '" bagi ' + GR.label + ' sudah wujud dalam ' + d.year + '.';
+        if (Object.keys(er).length) return Promise.resolve(showErrors(form, { ok: false, errors: er }));
+        var nid = uuid(), rakan = d.classes.filter(function (x) { return x.grade === g; })[0];
+        var b = { id: 'CLS-' + nid, level: d.level, grade: g, name: nm, label: new RegExp('^' + g + '(\\s|$)').test(nm) ? nm : g + ' ' + nm, gradeLabel: GR.label, status: 'ACTIVE', sessions: [], assemblyDay: '', needsAssembly: d.level === 'SM' || g > 2, scheduleSet: false, minutes: 0, summary: '', warning: '',
+          version: 1, year: d.year, counts: { COMPLETE: 0, DRAFT: 0, NOT_IMPLEMENTED: 0 }, hasForms: false, plan: rakan ? rakan.plan : null, implemented: rakan ? rakan.implemented : 0 };
+        payload.nid = nid; d.classes.push(b);
+        Object.keys(RC.map).forEach(function (q) { var R = RC.map[q].res; if (q.indexOf('student.list|') === 0 && R.year === d.year && R.classes) R.classes.push({ id: b.id, label: b.label, grade: g, gradeLabel: b.gradeLabel, status: 'ACTIVE' }); if (q.indexOf('form.list|') === 0 && R.year === d.year && R.classes) R.classes.push(b); });
+        simpanLatar('class.save', { p: payload, key: 'cls|' + b.id, id: b.id, nid: nid, idf: 'classId', label: 'Kelas baharu: ' + b.label, onOk: function (r) { klSah(b, r); } });
+        closeModal(); toast('Kelas disimpan.'); KL.id = b.id; go('kelas-jadual'); return Promise.resolve();
       }
       return call('class.save', payload, { write: true }).then(function (r) {
         if (!r.ok) return showErrors(form, r);
@@ -4156,11 +4348,12 @@
       }
       // C4: optimistik — senarai kelas terus dipaparkan; ringkasan jadual dikemas kini apabila pelayan menjawab.
       var old = { sessions: k.sessions, assemblyDay: k.assemblyDay, scheduleSet: k.scheduleSet, summary: k.summary, minutes: k.minutes, warning: k.warning };
-      k.sessions = sessions; k.assemblyDay = payload.assemblyDay || k.assemblyDay; k.scheduleSet = true; k.summary = 'Menyimpan jadual…'; k.warning = '';
+      k.sessions = sessions; k.assemblyDay = payload.assemblyDay || k.assemblyDay; k.scheduleSet = true; k.summary = S.bg ? jdRingkas(sessions) : 'Menyimpan jadual…'; k.warning = ''; if (S.bg) k.minutes = sessions.reduce(function (a, x) { return a + toMin(x.end) - toMin(x.start); }, 0);
       toast('Jadual disimpan.');
       optimistic('class.schedule', function () { payload.baseVersion = k.version; return payload; },
         function (r) { if (r.cls) Object.assign(k, r.cls); if (r.warning) toast(r.warning); if (S.route === 'kelas' && KL.d) klRender(); },
-        function (r) { Object.assign(k, old); if (S.route === 'kelas' && KL.d) klRender(); toast('Jadual TIDAK disimpan: ' + (r.message || 'Ralat.')); });
+        function (r) { Object.assign(k, old); if (S.route === 'kelas' && KL.d) klRender(); toast('Jadual TIDAK disimpan: ' + (r.message || 'Ralat.')); },
+        { p: payload, key: 'jad|' + k.id, id: k.id, label: 'Jadual sesi: ' + k.label, onOk: function (r) { klSah(k, r); if (r.warning) toast(r.warning); }, buka: function () { klLoad(function () { KL.id = k.id; go('kelas-jadual'); }); } });
       KL.local = true; go('kelas', false, true); // senarai daripada data tempatan (tanpa menunggu pelayan)
       return Promise.resolve();
     });
@@ -4245,8 +4438,8 @@
   window.addEventListener('beforeunload', function (e) { if (S.route === 'borang-isi' && BF.dirty) { e.preventDefault(); e.returnValue = ''; } });
   PAGES['borang-isi'] = function () {
     var q = BF.req; if (!q) return go('borang');
-    var y = yearSel();
-    var p = q.mode === 'new' ? call('form.new', { year: y, classId: q.classId, date: q.date, planItemId: q.planItemId || '' }) : call('form.load', { year: y, formId: q.formId, rowId: q.rowId });
+    var y = yearSel(), ulang = BF.semula; BF.semula = null; // isi yang ditolak pelayan, dibuka semula seperti yang ditaip
+    var p = ulang && ulang.d.isNew ? Promise.resolve(ulang.d) : q.mode === 'new' ? call('form.new', { year: y, classId: q.classId, date: q.date, planItemId: q.planItemId || '' }) : call('form.load', { year: y, formId: q.formId, rowId: q.rowId });
     p.then(function (r) {
       if (!r.ok) return r.code === 'ENTITLEMENT' ? lockedPage({ label: 'Borang Pelaksanaan Aktiviti' }, r) : errorBox(r);
       BF.d = r; BF.dirty = false;
@@ -4258,7 +4451,8 @@
         note: f.note || '', showCode: f.showCode !== false, manualPractice: !r.isNew, suggestedDate: f.suggestedDate || '', suggestedStart: f.suggestedStart || '',
         activityId: f.activityId || '', worksheetId: f.worksheetId || '', bankPractice: f.practice || '' };
       $('#pagetitle').textContent = 'Borang Pelaksanaan Aktiviti — ' + r.cls.label;
-      bfRender();
+      if (ulang) { BF.v = ulang.v; BF.dirty = true; }
+      bfRender(); if (ulang && $('#bff')) showErrors($('#bff'), ulang.res);
     });
   };
   function bfEditable() { var r = BF.d; return r.isNew ? true : !!r.editable && !r.expired; }
@@ -4374,10 +4568,41 @@
   function bfReload(formId, rowId) { BF.req = { mode: 'load', formId: formId || BF.d.form.id, rowId: rowId || '' }; PAGES['borang-isi'](); }
   /** Muatan diambil semasa klik; rowId/versi dinilai apabila giliran tulisan tiba (selepas simpanan optimistik sebelumnya). */
   function bfSave() {
-    var p = bfPayload(), r = BF.d;
-    return call('form.save', function () { if (!r.isNew) { p.rowId = r.form.rowId; p.baseVersion = r.form.version; } return p; }, { write: true }).then(function (res) {
+    var p = bfPayload(), r = BF.d; if (!r.isNew) p.baseVersion = Q.versi(r.form.rowId, r.form.version);
+    return call('form.save', function () { if (!r.isNew) { p.rowId = r.form.rowId; p.baseVersion = Q.versi(r.form.rowId, r.form.version); } return p; }, { write: true }).then(function (res) {
       if (res.ok && !r.isNew) { r.form.version = res.version; r.form.rowId = res.rowId; }
       return res;
+    });
+  }
+  /** P3: keterangan simpanan draf bagi baris gilir. Jika ditolak, isi borang boleh dibuka semula tepat seperti yang ditaip. */
+  function bfLatar(p, r, nid) {
+    if (!nid) { p.rowId = r.form.rowId; p.baseVersion = r.form.version; }
+    var v = Object.assign({}, BF.v), rid = nid ? 'IMR-' + nid : r.form.rowId;
+    return { p: p, key: 'frm|' + rid, id: rid, nid: nid, idf: 'rowId', label: 'Borang ' + r.cls.label + ', ' + dateMs(p.date), isi: p.note,
+      buka: function (it) { var d = it.nid ? Object.assign({}, r, { isNew: true }) : r; BF.semula = { d: d, v: v, res: it.res }; Q.buang(it); go('borang-isi'); } };
+  }
+  function bfBaharu() {
+    var p = bfPayload(), r = BF.d, e = {}, sel = BF.P[p.practice];
+    if (!p.date || p.date.slice(0, 4) !== String(r.year)) e.date = 'Tarikh mesti dalam tahun ' + r.year + '.'; if (!p.start || !p.end || p.end <= p.start) e.time = 'Isi masa mula dan masa tamat.'; if (!sel) e.practice = 'Pilih amalan.'; if (!p.element) e.element = 'Pilih elemen.';
+    if (toMin(p.end) - toMin(p.start) > 15 && !p.durationReason) e.durationReason = 'Isi sebab julat masa melebihi 15 minit.';
+    if ((r.sameDay || []).some(function (x) { return x.date === p.date && x.start < p.end && p.start < x.end; })) e.time = 'Borang lain bagi kelas ini pada masa yang sama sudah wujud.';
+    if (Object.keys(e).length) { bfAfter({ ok: false, errors: e }); return Promise.resolve(); }
+    var nid = uuid(), now = new Date().toISOString(), c = bfCellOf(p.date) || {}, x = bfLatar(p, r, nid); p.nid = nid;
+    var f = { rowId: 'IMR-' + nid, id: 'IMP-' + nid, versionNo: 1, current: true, amends: '', classId: r.cls.id, level: r.cls.level, planItemId: p.planItemId || '', planMonth: c.month || 0, planWeek: c.week || 0, practice: p.practice, date: p.date, start: p.start, end: p.end, durationReason: p.durationReason || '', suggestedDate: p.suggestedDate || '',
+      suggestedStart: p.suggestedStart || '', teacherEdited: false, element: p.element, elementOverride: false, note: p.note || '', showCode: p.showCode, warnings: [], status: 'DRAFT', statusLabel: 'Draf', reason: '', completedAt: '', updatedAt: now, version: 1, activityId: p.activityId, activitySource: '', worksheetId: p.worksheetId };
+    BF.d = Object.assign({}, r, { isNew: false, form: f, editable: true, isAmendment: false, hasPendingAmend: false, planChanged: false, versions: [{ rowId: f.rowId, versionNo: 1, status: 'DRAFT', current: true, completedAt: '', updatedAt: now }], sameDay: [], sessionNote: '', note: '' });
+    BF.req = { mode: 'load', formId: f.id, rowId: '' }; BF.dirty = false;
+    blTambah(f, r); var d0 = BF.d;
+    simpanLatar('form.save', Object.assign(x, { onOk: function (res) { f.version = Q.versi(f.rowId, res.version); if (res.warnings && res.warnings.length) toast(res.warnings.join(' ')); setTimeout(function () { if (BF.d === d0 && S.route === 'borang-isi') bfPre(); }, 300); } }));
+    toast('Draf disimpan.'); bfRender(); return Promise.resolve();
+  }
+  /** Draf baharu kelihatan dalam senarai borang sebelum pelayan mengesahkannya. */
+  function blTambah(f, r) {
+    Object.keys(RC.map).forEach(function (k) {
+      if (k.indexOf('form.list|') !== 0) return; var q = JSON.parse(k.slice(10)), R = RC.map[k].res;
+      if (R.year !== r.year || (q.classId && q.classId !== f.classId) || (Number(q.month) && Number(q.month) !== Number(f.date.slice(5, 7))) || (q.status && q.status !== 'DRAFT') || Number(q.page || 1) !== 1) return;
+      var i = 0, s = f.date + f.start; while (i < R.forms.length && R.forms[i].date + R.forms[i].start > s) i++;
+      R.forms.splice(i, 0, Object.assign({ classLabel: r.cls.label, pendingAmend: false }, f)); R.total++;
     });
   }
   function bfBind() {
@@ -4407,6 +4632,7 @@
     $all('input[name="bf-el"]').forEach(function (x) { x.onchange = function () { bfCollect(); BF.dirty = true; bfRender(); }; });
     var btn = function (id, fn, lab) { var b = $(id); if (b) b.onclick = function () { busy(b, true, lab); Promise.resolve(fn()).then(function () { busy(b, false); }, function () { busy(b, false); }); }; };
     btn('#bf-save', function () {
+      if (r.isNew && S.bg) return bfBaharu();
       if (r.isNew) return bfSave().then(function (res) { if (bfAfter(res, 'Draf disimpan.')) bfReload(res.formId); });
       // C4: draf sedia ada — optimistik; gagal → borang kembali "belum disimpan" dengan ralat medan.
       var p = bfPayload(), d0 = BF.d;
@@ -4416,7 +4642,7 @@
         function (res) {
           if (BF.d === d0 && S.route === 'borang-isi') { BF.dirty = true; if ($('#bff')) showErrors($('#bff'), res); }
           toast('Draf TIDAK disimpan: ' + (res.message || 'Semak medan borang.'));
-        });
+        }, bfLatar(p, r, ''));
     });
     btn('#bf-complete', function () {
       return UI.confirm({ title: 'Tandakan Lengkap', body: 'Borang Lengkap tidak boleh diubah. Pindaan mencipta versi baharu.', ok: 'Tandakan Lengkap', danger: false }).then(function (ok) { if (!ok) return;
@@ -4873,6 +5099,13 @@
   }
   function favBtn(id, on) { return '<button type="button" class="bk-fav' + (on ? ' on' : '') + '" id="' + id + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="Kegemaran" title="Kegemaran">' + (on ? '★' : '☆') + '</button>'; }
   function bkFav(type, id, btn) {
+    if (S.bg && btn) {
+      var on = !btn.classList.contains('on'), L = (BK[type].items || []).filter(function (it) { return it.id === id; }), set = function (v) { L.forEach(function (it) { it.fav = v; }); if (document.contains(btn)) { btn.classList.toggle('on', v); btn.textContent = v ? '★' : '☆'; btn.setAttribute('aria-pressed', v ? 'true' : 'false'); } };
+      Object.keys(RC.map).forEach(function (k) { if (/^bank\.(act|ws)\.list\|/.test(k)) (RC.map[k].res.items || []).forEach(function (it) { if (it.id === id) L.push(it); }); });
+      set(on); toast(on ? 'Ditambah ke Kegemaran.' : 'Dibuang daripada Kegemaran.');
+      simpanLatar('bank.fav.toggle', { p: { year: yearSel(), type: type, id: id, on: on }, key: 'fav|' + id, vf: '', label: 'Kegemaran', buang: function () { set(!on); } });
+      return Promise.resolve({ ok: true, id: id, fav: on });
+    }
     return call('bank.fav.toggle', { year: yearSel(), type: type, id: id }, { write: true }).then(function (r) {
       if (!r.ok) return toast(r.message || 'Ralat.');
       (BK[type].items || []).forEach(function (it) { if (it.id === r.id) it.fav = r.fav; });
@@ -5686,7 +5919,7 @@
   var UPD = { v: '', at: Date.now(), act: 0, reg: null, chk: 0 };
   function updSafe() {
     var idle = Date.now() - UPD.act;
-    if (WQ.pending || $('#print-root iframe')) return false;
+    if (WQ.pending || Q.tolak().length || $('#print-root iframe')) return false;
     if (S.token && $('#shell')) return !pageBusy() && !$('.rowmenu') && (Date.now() - UPD.at < 15000 || document.hidden || idle > 15000);
     if (!$('#app form')) return true;
     if (!$all('#app form input').some(function (x) { return x.type !== 'checkbox' && x.value; })) return true;
