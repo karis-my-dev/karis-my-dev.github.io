@@ -107,7 +107,7 @@
    * spec: { cols: [{ label, html(row,i), prio: 1|2|3, cls, w: 5|8|10|12|15|20|25|30|35|40 (% lebar) }], rows, empty, primary(row,i), actions(row,i) → [{label, run, risky, confirm}],
    *         label(row) → nama untuk aria-label, cls, caption }
    * prio 3 disembunyikan < 1024 px. Mudah alih (< 768 px): senarai baris padat — baris 1 tajuk, baris 2 maklumat ringkas.
-   *  spec.mob(row,i) → { t: html tajuk, s: [html ringkas], b: html lencana }; lalai: lajur pertama + lajur prio 1.
+   *  spec.mob(row,i) → { t: html tajuk, s: [html ringkas], b: html lencana, w: lencana boleh turun baris }; lalai: lajur pertama + lajur prio 1.
    *  Dengan primary: ketik baris membuka item (›). Tanpa primary: ketik baris mengembangkan semua lajur (▾) jika ada maklumat lain.
    */
   function mobAuto(cols, r, i) {
@@ -121,7 +121,7 @@
   }
   function mobCell(spec, r, i) {
     var m = spec.mob ? spec.mob(r, i) : mobAuto(spec.cols, r, i), exp = !spec.primary && !spec.noExp && spec.cols.length > 2;
-    var inner = '<span class="m-tx"><span class="m-t">' + m.t + '</span><span class="m-s">' + (m.s && m.s.filter(Boolean).length ? '<span class="m-x">' + m.s.filter(Boolean).join(' · ') + '</span>' : '') + (m.b || '') + '</span></span>';
+    var inner = '<span class="m-tx"><span class="m-t">' + m.t + '</span><span class="m-s' + (m.w ? ' lencana' : '') + '">' + (m.s && m.s.filter(Boolean).length ? '<span class="m-x">' + m.s.filter(Boolean).join(' · ') + '</span>' : '') + (m.b || '') + '</span></span>';
     if (!spec.primary && !exp) return '<td class="m-cell"><span class="m-row">' + inner + '</span></td>';
     return '<td class="m-cell"><button type="button" class="m-row" ' + (exp ? 'data-m-exp aria-expanded="false"' : 'data-m-open') + '>' + inner + '<span class="m-chev" aria-hidden="true"></span></button></td>';
   }

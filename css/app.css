@@ -1132,6 +1132,9 @@ label.chk input[type=checkbox] { width: 20px; height: 20px; min-height: 0; flex:
   .modal-actions > .btn { flex: 1 1 0; min-width: 0; padding: 10px 6px; font-size: .92rem; white-space: nowrap; text-align: center; }
   .modal-actions > .flex1 { display: none; }
   .modal-actions > #sp-x { order: -1; }
+  /* Label panjang (Jadikan pembaharuan, Tolak dengan sebab): bertindan, tindakan utama di atas */
+  .modal-actions.tindan { flex-direction: column; } .modal-actions.tindan > .btn { flex: none; width: 100%; } .modal-actions.tindan > .btn.danger { order: -1; } .modal-actions.tindan > .btn.primary { order: -2; }
+  .m-s.lencana { flex-wrap: wrap; white-space: normal; row-gap: 4px; }
   /* Bulan ini */
   .dm-head h2 { flex: 1 0 100%; }
   .dm-ctl { width: 100%; flex-wrap: nowrap; gap: 8px; } .dm-ctl > * { flex: 1 1 0; min-width: 0; } .dm-ctl .btn { min-height: 44px; border-radius: 12px; }
