@@ -584,6 +584,7 @@
       regForm = f;
       authShell('<h1 class="h-reg">Daftar akaun guru</h1>' +
         (f.trialDays ? '<div class="alert info" id="reg-trial">Akaun baharu boleh menggunakan pakej Basic secara percuma selama ' + esc(f.trialDays) + ' hari. Tiada bayaran atau butiran bank diperlukan.</div>' : '') +
+        '<p class="reg-harga"><button type="button" class="linkbtn" id="reg-harga">Lihat harga pakej</button></p>' +
         '<form id="reg" novalidate><div class="form-alert hidden" role="alert"></div>' +
         '<div class="grid2">' +
         field({ name: 'username', label: 'Nama pengguna', autocomplete: 'username', hint: '4–30 aksara: huruf, nombor, titik, garis bawah', required: true }) +
@@ -603,6 +604,14 @@
         '<div class="error" id="f-privacyAccepted-err"></div>' +
         '<button class="btn primary block" type="submit">Daftar</button><p class="small mt12" id="reg-wait" role="status"></p></form>' +
         '<div class="auth-links"><button class="linkbtn" id="back">Sudah ada akaun? Log masuk</button></div>', true);
+      var hp = call('public.packages'); // 10.12: dipramuat; tiada data pengguna dihantar
+      $('#reg-harga').onclick = function () {
+        var b = this; busy(b, true, 'Memuatkan…');
+        hp.then(function (r) { return r && r.ok ? r : (hp = call('public.packages')); }).then(function (r) {
+          busy(b, false); if (!r.ok) return toast(r.message || 'Harga tidak dapat dipaparkan. Cuba lagi.');
+          pkgModal(r.packages, r.trialDays ? 'Percubaan percuma ' + r.trialDays + ' hari menggunakan pakej Basic, tanpa cetakan dan PDF bagi bank dan Rancangan Tahunan.' : '');
+        });
+      };
       $('#back').onclick = function () { renderLogin(); };
       // Kumpulan takwim A/B disembunyikan (Iterasi 3, KP13 → FASA KEMUDIAN): pelayan mengisi cadangan negeri secara senyap.
       var stateSel = $('#f-state'), levelSel = $('#f-schoolLevel');
@@ -881,7 +890,7 @@
     var el = $('#subbar'); if (!el) return;
     var s = S.me && S.me.role === 'TEACHER' ? S.sub : null, w = s && s.trial ? 'Percubaan' : 'Langganan', t = '';
     if (s && s.status === 'ACTIVE' && s.daysLeft >= 0) t = w + ' anda tamat ' + (s.daysLeft === 0 ? 'hari ini' : s.daysLeft === 1 ? 'esok' : 'dalam ' + s.daysLeft + ' hari') + '.';
-    else if (s && s.status === 'EXPIRED') t = w + ' tamat. Anda masih boleh melihat dan mencetak data anda. Anda boleh memadam draf dan bahan ciptaan sendiri. Untuk memadam semua data, mohon pemadaman akaun melalui Hubungi kami.';
+    else if (s && s.status === 'EXPIRED') t = w + ' tamat. Anda masih boleh melihat ' + (s.trial ? 'data anda' : 'dan mencetak data anda') + '. Anda boleh memadam draf dan bahan ciptaan sendiri. Untuk memadam semua data, mohon pemadaman akaun melalui Hubungi kami.';
     el.hidden = !t; if (el.dataset.t === t) return;
     el.dataset.t = t; el.innerHTML = t ? '<span>' + esc(t) + '</span><button class="linkbtn" type="button" id="subbar-go">Lihat pakej</button>' : '';
     if (t) $('#subbar-go').onclick = function () { go('pakej'); };
@@ -1592,15 +1601,15 @@
   }
   /** 6C-A: kad pakej dalam pop-up. Senarai fungsi dijana pelayan daripada matriks pakej (PACKAGE_FEATURE) + sidebar (NAV_MENU).
    *  PD-10-24: pakej yang suis "Dijual"-nya tertutup memaparkan "—"; pelayan tidak menghantar harganya. */
-  function pkgModal(list) {
-    openModal('<h2>Pakej dan harga</h2><p class="small muted">Harga setahun. Dashboard dan Akaun tersedia untuk semua guru.</p><div class="pkg-cards">' + (list || []).map(function (p) {
+  function pkgModal(list, nota) {
+    openModal('<button type="button" class="modal-x" id="mx" aria-label="Tutup">×</button><h2>Pakej dan harga</h2><p class="small muted">Harga setahun. Dashboard dan Akaun tersedia untuk semua guru.' + (nota ? ' ' + esc(nota) : '') + '</p><div class="pkg-cards">' + (list || []).map(function (p) {
       return '<section class="pkg-card' + (p.onSale ? '' : ' soon') + '"><h3>' + esc(p.name) + (p.onSale ? '' : ' <span class="badge">Akan datang</span>') + '</h3>' +
         '<div class="pkg-price">' + (p.onSale ? rm(p.price) + ' <span class="small muted">/ ' + esc(p.months) + ' bulan</span>' : '<span aria-label="Harga belum ditetapkan">—</span>') + '</div>' +
         (p.features || []).map(function (g) {
           return '<h4>' + esc((GROUPS[g.group] || [g.group])[0]) + '</h4><ul>' + g.items.map(function (i) { return '<li>' + esc(i.label) + (i.soon ? ' <span class="badge">Akan datang</span>' : '') + '</li>'; }).join('') + '</ul>';
         }).join('') + '</section>';
     }).join('') + '</div><div class="modal-actions"><button type="button" class="btn" id="mclose">Tutup</button></div>', true);
-    $('#mclose').onclick = closeModal;
+    $('#mclose').onclick = closeModal; $('#mx').onclick = closeModal;
     var md = $('#modal-root .modal'); if (md) md.scrollTop = 0; // fokus pada "Tutup" tidak menskrol kad ke bawah
   }
   function readB64(file) {
@@ -2344,6 +2353,24 @@
   }
   function setWidths(root) { $all('[data-w]', root).forEach(function (el) { el.style.width = Math.max(0, Math.min(100, Number(el.dataset.w))) + '%'; }); }
   function bindGo(root) { $all('[data-go]', root).forEach(function (b) { b.onclick = function () { go(b.dataset.go); }; }); }
+  // 10.12: percubaan (termasuk selepas tamat) — butang cetak/PDF bank dan rancangan dipaparkan tetapi dikunci. Sekatan sebenar di pelayan (trialPrintLocked_).
+  function cobaan() { return !!(S.me && S.me.role === 'TEACHER' && S.sub && S.sub.trial); }
+  function kl(t) { return cobaan() ? t + ' (dikunci)' : t; }
+  /** Kunci butang yang ada pada skrin; benar jika dikunci (pemanggil tidak memasang pengendali cetak atau pramuat). */
+  function kunciCetak(ids) {
+    if (!cobaan()) return false;
+    ids.forEach(function (id) {
+      var b = $(id); if (!b) return;
+      if (!/\(dikunci\)/.test(b.textContent)) { b.insertAdjacentHTML('afterbegin', icon('util-kunci')); b.setAttribute('aria-label', b.textContent.trim() + ' (dikunci dalam percubaan)'); }
+      b.classList.add('trial-lock'); b.onclick = kunciModal;
+    });
+    return true;
+  }
+  function kunciModal() {
+    openModal('<h2>Dikunci dalam percubaan</h2><p>Cetakan dan PDF bagi Bank Aktiviti, Bank Lembaran Kerja, Rancangan Tahunan dan ringkasan bulan dibuka selepas anda melanggan mana-mana pakej.</p>' +
+      '<div class="modal-actions"><button type="button" class="btn" id="mclose">Tutup</button><button type="button" class="btn primary" id="mpakej">Lihat pakej</button></div>');
+    $('#mclose').onclick = closeModal; $('#mpakej').onclick = function () { closeModal(); go('pakej'); };
+  }
   function lockedPage(m, res) {
     content('<div class="section empty">' + icon('util-kunci') + '<h2>' + esc(m ? m.label : '') + '</h2><p>' + esc(res.message) + '</p>' +
       '<button class="btn primary" data-go="pakej">Lihat Pakej Langganan</button></div>');
@@ -2535,7 +2562,7 @@
     var tk = RT.d.takwim, p = RT.d.plan; if (!tk) return '';
     var head = tk.confirmed ? 'Takwim ' + RT.d.year + ' disahkan · <b>Kumpulan ' + esc(tk.group) + '</b>' + (tk.groupConfirmed ? '.' : ' (belum disahkan).')
       : '<b>Takwim ' + RT.d.year + ' belum disahkan.</b> ' + (tk.start ? 'Susunan asas: Januari M' + tk.start + ' hingga November M' + (tk.start + 1) + '. ' : '') + 'Tarikh minggu dipaparkan selepas takwim disahkan.';
-    if (tk.start) head += ' Mula PBK: <b>Minggu ' + tk.start + '</b>' + (tk.confirmed && tk.startDates && tk.startDates[tk.start - 1] ? ' (' + esc(dateMs(tk.startDates[tk.start - 1])) + ')' : '') + '.';
+    if (tk.start) head += ' Mula PPK: <b>Minggu ' + tk.start + '</b>' + (tk.confirmed && tk.startDates && tk.startDates[tk.start - 1] ? ' (' + esc(dateMs(tk.startDates[tk.start - 1])) + ')' : '') + '.';
     var simpan = (tk.reserve || []).filter(function (x) { return RT.items.filter(function (it) { return it.month === x.month && it.week === x.week; }).length < 2; });
     var res = simpan.length ? ' Minggu simpanan (tidak dicetak): ' + simpan.map(function (x) { return esc(RT.d.months[x.month - 1]) + ' M' + x.week + ' (' + esc(ddmm(x.from)) + '–' + esc(ddmm(x.to)) + ')'; }).join(', ') + '.' : '';
     var can = !RT.d.readOnly && !RT.d.expired && p && RT.d.isLatest && (rtEditable() || p.status === 'FINAL'); // 6B-b: hanya dalam mod ubah suai; rancangan Muktamad boleh disusun semula sebagai Draf baharu (PD-9-37)
@@ -2547,7 +2574,7 @@
   function ddmm(iso) { var x = String(iso || '').split('-'); return x.length === 3 ? x[2] + '.' + x[1] : ''; }
   /** Mula PBK: Minggu 1 atau Minggu 2 (cadangan pemilik 4(a)). d = dua tarikh minggu persekolahan pertama, jika takwim disahkan. */
   function rtStartHtml(d, cur) {
-    return '<fieldset class="rt-start"><legend>Mula PBK</legend>' + [[2, 'Minggu 2', 'selepas minggu pertama persekolahan'], [1, 'Minggu 1', 'minggu pertama persekolahan']].map(function (x) {
+    return '<fieldset class="rt-start"><legend>Mula PPK</legend>' + [[2, 'Minggu 2', 'selepas minggu pertama persekolahan'], [1, 'Minggu 1', 'minggu pertama persekolahan']].map(function (x) {
       return '<label class="radio-card"><input type="radio" name="mula" value="' + x[0] + '"' + (x[0] === cur ? ' checked' : '') + '> <b>' + x[1] + '</b> <span class="small muted">' + x[2] + (d && d[x[0] - 1] ? ', mulai ' + esc(dateMs(d[x[0] - 1])) : '') + '</span></label>'; }).join('') + '</fieldset>';
   }
   function rtResetModal(mode) {
@@ -2785,6 +2812,7 @@
     var cs = $('#rt-csv'); if (cs) cs.onclick = function () {
       call('plan.exportCsv', { year: d.year, planId: p.id }).then(function (r) { if (!r.ok) return toast(r.message || 'Ralat.'); download(r.fileName, r.csv); });
     };
+    if (kunciCetak(['#rt-print', '#rt-pdf'])) return;
     if ($('#rt-print') && !RT.dirty) printPre('plan.print', { year: d.year, planId: p.id }, p.version);
     ['#rt-print', '#rt-pdf'].forEach(function (id, pdf) { var pr = $(id); if (pr) pr.onclick = function () {
       if (RT.dirty) return toast('Simpan perubahan dahulu sebelum mencetak.');
@@ -3062,7 +3090,7 @@
     } catch (e) { return ''; }
   }
   function pbkField(roles, val) {
-    return field({ name: 'pbkRole', label: 'Peranan dalam PBK', type: 'select', value: val || 'GAB',
+    return field({ name: 'pbkRole', label: 'Peranan dalam PPK', type: 'select', value: val || 'GAB',
       options: (roles || []).map(function (r) { return { value: r.code, label: r.name + ' (' + r.code + ')' }; }),
       info: '<p>Menentukan susun atur dashboard sahaja. Bukan kebenaran sistem dan tidak memberi akses kepada data guru lain.</p>' });
   }
@@ -3086,7 +3114,7 @@
     h += '<p class="small muted">' + esc((w.range ? dateMs(w.range.from) + (w.range.to !== w.range.from ? ' – ' + dateMs(w.range.to) : '') + ' · ' : '') + basisText(w.basis)) + '</p>';
     if (w.reserve) return h + '<p><b>Minggu simpanan</b> — tiada amalan baharu dirancang minggu ini.</p></div>';
     if (!w.hasPlans) return h + '<p class="small">Belum ada Rancangan Tahunan.</p><button class="btn sm" data-go="rancangan-tahunan">Cipta rancangan</button></div>';
-    if (w.startsOn) return h + '<p><b>PBK bermula pada Minggu 2</b> (' + esc(dateMs(w.startsOn)) + ').</p></div>';
+    if (w.startsOn) return h + '<p><b>PPK bermula pada Minggu 2</b> (' + esc(dateMs(w.startsOn)) + ').</p></div>';
     if (!w.grades.length) return h + '<p class="small">Tiada amalan dirancang bagi minggu ini dalam Rancangan Tahunan anda.</p></div>';
     return h + '<div class="dw-grades">' + w.grades.map(function (g) {
       return '<div class="dw-grade"><h3>' + esc(g.label) + '</h3>' + g.items.map(function (it) {
@@ -3159,6 +3187,7 @@
       $all('.dm-grid tr').forEach(function (tr) { var c = tr.children[DM.m]; if (c) c.classList.add('cur'); });
       $all('[data-mm]').forEach(function (x) { x.classList.toggle('cur', Number(x.dataset.mm) === DM.m); });
     };
+    if (kunciCetak(['#dm-print', '#dm-pdf'])) return;
     if ($('#dm-print')) $('#dm-print').onclick = function () { printMonth(DM.m); };
     if ($('#dm-pdf')) $('#dm-pdf').onclick = function () { printMonth(DM.m, true); };
   }
@@ -3970,7 +3999,7 @@
     var r = AN.d, P = anPilihan();
     content((P.length ? '<div class="section"><label class="sm-f an-pilih" for="an-c"><span class="small muted">Tahun/Kelas</span><select id="an-c">' + P.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === AN.cls ? ' selected' : '') + '>' + esc(x.label) + '</option>'; }).join('') + '</select></label></div>' : '') +
       '<div class="section"><div class="lab"><h2>Amalan dirancang dan dilaksanakan</h2>' + UI.info('Amalan dirancang dan dilaksanakan', '<p>Dirancang: amalan berbeza dalam Rancangan Tahunan semasa bagi tahun atau tingkatan kelas ini.</p><p>Dilaksanakan: amalan yang mempunyai sekurang-kurangnya satu borang Lengkap bagi kelas ini.</p><p>Belum: amalan dirancang yang belum mempunyai borang Lengkap.</p>') + '</div><div id="an-p"></div></div>' +
-      '<div class="section"><div class="lab"><h2>Sesi dan minit setiap minggu</h2>' + UI.info('Sesi dan minit setiap minggu', '<p>Dikira daripada masa mula dan tamat borang Lengkap. Peruntukan PBK ialah ' + r.minutes + ' minit seminggu.</p>') + '</div><div id="an-w"></div></div>' +
+      '<div class="section"><div class="lab"><h2>Sesi dan minit setiap minggu</h2>' + UI.info('Sesi dan minit setiap minggu', '<p>Dikira daripada masa mula dan tamat borang Lengkap. Peruntukan PPK ialah ' + r.minutes + ' minit seminggu.</p>') + '</div><div id="an-w"></div></div>' +
       (r.premium ? '<div class="section"><div class="lab"><h2>Rekod pemerhatian murid</h2>' + UI.info('Rekod pemerhatian murid', '<p>Bilangan murid yang mempunyai sekurang-kurangnya satu rekod bagi setiap elemen, tanpa mengira statusnya. Ini menunjukkan liputan pemerhatian guru, bukan pencapaian murid.</p>') + '</div><div id="an-o"></div></div>' : ''));
     if ($('#an-c')) $('#an-c').onchange = function () { AN.cls = this.value; bgSend('ana.pilih', { year: r.year, id: AN.cls }, S.token); anIsi(); }; anIsi();
   }
@@ -4934,7 +4963,7 @@
       if (!r.readOnly && !r.expired) more.push(['bd-copy', 'Salin & Sunting']);
       if (own && !r.readOnly) { if (!r.expired) more.push(['bd-edit', 'Sunting']); more.push(['bd-del', 'Padam', 1]); }
       if (r.canCopyToCurrent) more.push(['bd-cty', 'Salin ke tahun semasa']);
-      if (r.canPrint && !isPhone()) more.push(['bd-pdf', 'Muat turun PDF']);
+      if (r.canPrint && !isPhone()) more.push(['bd-pdf', kl('Muat turun PDF')]);
       var btns = actsMenu(r.canPrint ? '<button class="btn primary sm" id="bd-print">Cetak panduan</button>' : '', more, [own ? 'bd-edit' : 'bd-copy']);
       content('<div class="noprint bf-back"><button type="button" class="linkbtn backlink" id="bd-back">← Bank Aktiviti</button></div>' +
         '<div class="section bk-detail"><div class="bk-top">' + srcBadge(it) + stLabel(it) + '<span class="small muted">' + esc(tcode(it.code)) + '</span><span class="flex1"></span><span class="bk-acts noprint">' + btns + '</span></div>' +
@@ -4949,8 +4978,9 @@
         });
       };
       if ($('#bd-cty')) $('#bd-cty').onclick = function () { bkCopyToYear('ACT', it, r.year); };
-      if ($('#bd-print')) printPre('bank.act.print', { year: r.year, id: it.id }, it.rowVersion || 0);
-      [['#bd-print', false], ['#bd-pdf', true]].forEach(function (q) { if ($(q[0])) $(q[0]).onclick = function () { var b = this; busy(b, true, 'Menyediakan cetakan…'); printData('bank.act.print', { year: r.year, id: it.id }, it.rowVersion || 0).then(function (p) { busy(b, false); if (!p.ok) return toast(p.message); printGuide(p, q[1]); }); }; });
+      var bdK = kunciCetak(['#bd-print', '#bd-pdf']); // jangan pulang awal: pautan lembaran berkaitan dipasang di bawah
+      if (!bdK && $('#bd-print')) printPre('bank.act.print', { year: r.year, id: it.id }, it.rowVersion || 0);
+      if (!bdK) [['#bd-print', false], ['#bd-pdf', true]].forEach(function (q) { if ($(q[0])) $(q[0]).onclick = function () { var b = this; busy(b, true, 'Menyediakan cetakan…'); printData('bank.act.print', { year: r.year, id: it.id }, it.rowVersion || 0).then(function (p) { busy(b, false); if (!p.ok) return toast(p.message); printGuide(p, q[1]); }); }; });
       $all('[data-ws]').forEach(function (b) { b.onclick = function () { BK.sel = { type: 'WS', id: b.dataset.ws, year: r.year }; go('bank-lk-butiran'); }; });
     });
   };
@@ -5269,9 +5299,10 @@
       var it = r.item, own = it.src === 'TEACHER_CREATED';
       $('#pagetitle').textContent = 'Bank Lembaran Kerja — ' + it.title;
       var more = [], wmain = '';
-      if (it.kind === 'STRUCTURED' && r.canPrint) wmain = '<button class="btn primary sm" id="wd-print">Cetak A4</button>';
+      var bolehCetak = r.canPrint || cobaan();
+      if (it.kind === 'STRUCTURED' && bolehCetak) wmain = '<button class="btn primary sm" id="wd-print">Cetak A4</button>';
       else if (it.hasFile) wmain = '<button class="btn primary sm" id="wd-file">Muat turun fail</button>';
-      if (it.kind === 'STRUCTURED' && r.canPrint && !isPhone()) more.push(['wd-pdf', 'Muat turun PDF']);
+      if (it.kind === 'STRUCTURED' && bolehCetak && !isPhone()) more.push(['wd-pdf', kl('Muat turun PDF')]);
       if (!r.readOnly && !r.expired && it.kind === 'STRUCTURED' && it.src === 'KARIS_CONTENT') more.push(['wd-copy', 'Salin & Sunting']);
       if (own && !r.readOnly) { if (!r.expired) more.push(['wd-edit', 'Sunting']); more.push(['wd-del', 'Padam', 1]); }
       if (r.canCopyToCurrent) more.push(['wd-cty', 'Salin ke tahun semasa']);
@@ -5302,8 +5333,10 @@
       };
       if ($('#wd-cty')) $('#wd-cty').onclick = function () { bkCopyToYear('WS', it, r.year); };
       if ($('#wd-foot')) $('#wd-foot').onchange = function () { WS_FOOT = this.checked; $('#wd-sheet').innerHTML = wsSheetHtml(it, '', WS_FOOT); };
-      if ($('#wd-print')) $('#wd-print').onclick = function () { printWorksheet(it, WS_FOOT, r.schoolName); };
-      if ($('#wd-pdf')) $('#wd-pdf').onclick = function () { printWorksheet(it, WS_FOOT, r.schoolName, true); };
+      if (!kunciCetak(['#wd-print', '#wd-pdf']) && $('#wd-print')) { // data cetakan datang daripada pelayan (bank.ws.print), dipramuat supaya tiada kelewatan
+        printPre('bank.ws.print', { year: r.year, id: it.id }, it.rowVersion || 0);
+        [['#wd-print', false], ['#wd-pdf', true]].forEach(function (q) { if ($(q[0])) $(q[0]).onclick = function () { var b = this; busy(b, true, 'Menyediakan cetakan…'); printData('bank.ws.print', { year: r.year, id: it.id }, it.rowVersion || 0).then(function (p) { busy(b, false); if (!p.ok) return toast(p.message); printWorksheet(p.item, WS_FOOT, p.schoolName, q[1]); }); }; });
+      }
       var fileBlob = function () {
         return call('bank.ws.file', { year: r.year, id: it.id }).then(function (f) {
           if (!f.ok) { toast(f.message || 'Fail tidak dapat dibuka.'); return null; }
