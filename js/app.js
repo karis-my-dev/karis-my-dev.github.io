@@ -687,7 +687,7 @@
         '<p class="reg-harga"><button type="button" class="linkbtn" id="reg-harga">Lihat harga pakej</button></p>' +
         '<form id="reg" novalidate><div class="form-alert hidden" role="alert"></div>' +
         '<div class="grid2">' +
-        field({ name: 'username', label: 'Nama pengguna', autocomplete: 'username', hint: '4–30 aksara: huruf, nombor, titik, garis bawah', required: true }) +
+        field({ name: 'username', label: 'Nama pengguna', autocomplete: 'username', extra: ' autocapitalize="none" spellcheck="false"', required: true }) +
         field({ name: 'fullName', label: 'Nama penuh', autocomplete: 'name', required: true }) +
         '</div>' +
         field({ name: 'email', label: 'E-mel', type: 'email', autocomplete: 'email', hint: 'Untuk tetapan semula kata laluan dan makluman langganan', required: true }) +
@@ -722,6 +722,7 @@
           if ((sc.level === 'SR' || sc.level === 'SM') && !levelSel.value) levelSel.value = sc.level;
         } });
       onSubmit($('#reg'), function (d, form) {
+        var ue = unameErr(d.username); if (ue) return showErrors(form, { errors: { username: ue } });
         d.privacyAccepted = $('#f-privacyAccepted').checked;
         schoolPayload(d);
         var st = $('#reg-wait'); st.textContent = '';
@@ -1556,15 +1557,23 @@
   };
 
   /** 9C, 4(c): guru menukar nama penggunanya sendiri. Sesi dan data kekal. */
-  var UNAME_RULE = '4 hingga 30 aksara: huruf kecil, nombor, titik atau garis bawah';
+  /** Sebab nama pengguna ditolak, atau ''. Mesti sama dengan validateUsername_ (Validate.js); pelayan tetap menyemak semula. */
+  function unameErr(v) {
+    var n = String(v || '').trim().toLowerCase();
+    return !n ? 'Masukkan nama pengguna.' : /\s/.test(n) ? 'Nama pengguna tidak boleh mengandungi jarak.'
+      : /(^|\D)\d{6}-\d{2}-\d{4}(\D|$)/.test(n) ? 'Nombor kad pengenalan bersengkang tidak dibenarkan.'
+      : /[^a-z0-9._@-]/.test(n) ? 'Nama pengguna hanya boleh mengandungi huruf a-z, nombor, titik (.), garis bawah (_), sengkang (-) dan @.'
+      : n.length < 4 ? 'Nama pengguna mesti sekurang-kurangnya 4 aksara.' : n.length > 50 ? 'Nama pengguna tidak boleh melebihi 50 aksara.' : '';
+  }
   function unameModal(cur) {
     openModal('<h2>Tukar nama pengguna</h2><form id="unf" novalidate><div class="form-alert hidden" role="alert"></div><p>Nama sekarang: <b>' + esc(cur) + '</b></p>' +
-      field({ name: 'username', label: 'Nama pengguna baharu', autocomplete: 'off', extra: ' autocapitalize="none" spellcheck="false" maxlength="30"', hint: UNAME_RULE }) +
+      field({ name: 'username', label: 'Nama pengguna baharu', autocomplete: 'off', extra: ' autocapitalize="none" spellcheck="false"' }) +
       field({ id: 'f-unf-currentPassword', name: 'currentPassword', label: 'Kata laluan semasa', type: 'password', autocomplete: 'current-password' }) +
       '<p class="small muted">Nama lama tidak boleh digunakan lagi untuk log masuk. Nama pengguna boleh ditukar sekali setiap 30 hari.</p>' +
       '<div class="modal-actions"><button type="button" class="btn" id="unno">Batal</button><button type="submit" class="btn primary">Tukar nama</button></div></form>');
     $('#unno').onclick = closeModal;
     onSubmit($('#unf'), function (d, form) {
+      var ue = unameErr(d.username); if (ue) return showErrors(form, { errors: { username: ue } });
       return call('profile.username', d, { write: true }).then(function (r) {
         if (!r.ok) return showErrors(form, r);
         closeModal(); S.me.username = r.username; toast('Nama pengguna ditukar kepada ' + r.username + '.'); if (S.route === 'profil') go('profil');
@@ -1611,13 +1620,13 @@
       content('<div class="section"><h2>Langganan semasa</h2><p><span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span> ' + esc(c.packageName) + (c.trial ? ' · Percubaan percuma' : '') +
         (c.endDate ? ' · ' + fmtDate(c.startDate) + ' hingga ' + fmtDate(c.endDate) : '') + '</p></div>' + apply +
         '<div class="section"><h2>Perbandingan pakej</h2><p class="small muted">Basic, Medium dan Premium: harga setahun dan fungsi setiap pakej.</p>' +
-        '<div class="acts"><button class="btn" type="button" id="pkg-view">Lihat pakej dan harga</button>' + (r.paymentEnabled ? ' <button class="btn" type="button" id="terms-view">Baca Terma Perkhidmatan</button>' : '') + '</div></div>' +
+        '<div class="acts"><button class="btn" type="button" id="pkg-view">Lihat pakej dan harga</button>' + ' <button class="btn" type="button" id="terms-view">Baca Terma Perkhidmatan</button>' + '</div></div>' +
         '<div class="section"><h2>Sejarah langganan</h2>' + UI.table({ caption: 'Sejarah langganan', empty: 'Tiada langganan.', rows: r.subscriptions, mob: function (s) { return { t: esc(s.packageName) + (s.trial ? ' (percubaan)' : ''), s: [esc(fmtDate(s.start)) + ' – ' + esc(fmtDate(s.end))], b: UI.badge('sub', subRowStatus(s, r.today)) }; }, cols: [
           { label: 'Pakej', w: 30, html: function (s) { return esc(s.packageName) + (s.trial ? ' <span class="small muted">(percubaan)</span>' : ''); } },
           { label: 'Tempoh', html: function (s) { return '<span class="nowrap">' + esc(fmtDate(s.start)) + '</span> – <span class="nowrap">' + esc(fmtDate(s.end)) + '</span>'; } },
           { label: 'Status', w: 20, html: function (s) { return UI.badge('sub', subRowStatus(s, r.today)); } }] }) + '</div>');
       $('#pkg-view').onclick = function () { pkgModal(r.packages); };
-      if ($('#terms-view')) $('#terms-view').onclick = function () {
+      $('#terms-view').onclick = function () {
         openModal('<h2>Terma Perkhidmatan</h2><div id="tx-box"></div><div class="modal-actions"><button type="button" class="btn" id="mclose">Tutup</button></div>', true);
         $('#mclose').onclick = closeModal; txShow('terms', $('#tx-box'));
       };
@@ -1847,12 +1856,12 @@
       /** 9C, 4(c): borang nama baharu, kemudian Ya/Batal yang menamakan guru. */
       var setName = function (t) {
         openModal('<h2>Tukar nama pengguna</h2><form id="unf" novalidate autocomplete="off"><div class="form-alert hidden" role="alert"></div><p><b>' + esc(t.fullName) + '</b> (' + esc(t.username) + ')</p>' +
-          field({ name: 'username', label: 'Nama pengguna baharu', autocomplete: 'off', extra: ' autocapitalize="none" spellcheck="false" maxlength="30"', hint: UNAME_RULE }) +
+          field({ name: 'username', label: 'Nama pengguna baharu', autocomplete: 'off', extra: ' autocapitalize="none" spellcheck="false"' }) +
           '<div class="modal-actions"><button type="button" class="btn" id="unno">Batal</button><button type="submit" class="btn primary">Teruskan</button></div></form>');
         $('#unno').onclick = closeModal;
         onSubmit($('#unf'), function (d, form) {
           var n = d.username.trim().toLowerCase();
-          if (!/^[a-z0-9._]{4,30}$/.test(n)) return Promise.resolve(showErrors(form, { errors: { username: 'Nama pengguna mesti ' + UNAME_RULE + '.' } }));
+          var ue = unameErr(n); if (ue) return showErrors(form, { errors: { username: ue } });
           return UI.confirm({ title: 'Tukar nama pengguna?', body: 'Tukar nama pengguna ' + t.fullName + ' daripada ' + t.username + ' kepada ' + n + '? Nama lama tidak boleh digunakan lagi untuk log masuk. Guru dimaklumkan melalui loceng dan e-mel.', ok: 'Ya, tukar', danger: false }).then(function (ya) {
             if (!ya) return;
             return call('admin.usernameSet', { teacherId: t.id, username: n, from: t.username }, { write: true }).then(function (r) {
@@ -2274,7 +2283,7 @@
     bindGo(); txShow('privacy', $('#tx-box'));
   };
 
-  /** Terma Perkhidmatan (pautan loceng "Terma Perkhidmatan dikemas kini"). */
+  /** Terma Perkhidmatan. Loceng pindaan Terma sudah dihentikan; halaman kekal bagi loceng lama dalam salinan peranti. */
   PAGES.terma = function () {
     $('#pagetitle').textContent = 'Terma Perkhidmatan';
     content('<div class="section"><h2>Terma Perkhidmatan</h2><div id="tx-box" data-full="1"></div><div class="pb mt12"><button class="btn sm" data-go="pakej">Pakej Langganan</button></div></div>');

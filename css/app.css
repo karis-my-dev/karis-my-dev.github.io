@@ -287,6 +287,7 @@ td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .trial-lock .ic { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; color: inherit; }
 .modal { background: #fff; border-radius: 20px; box-shadow: var(--shadow); width: 100%; max-width: 560px; max-height: 90vh; overflow: auto; padding: 22px; }
 .modal.wide { max-width: 860px; }
+.modal p, .toast { overflow-wrap: anywhere; } /* nama pengguna hingga 50 aksara tanpa jarak */
 .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
 .proof img, .proof iframe, .proof object { width: 100%; max-height: 60vh; border: 1px solid var(--line); border-radius: 12px; }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--lav); border-top-color: var(--purple); animation: spin .8s linear infinite; margin: 30px auto; }
