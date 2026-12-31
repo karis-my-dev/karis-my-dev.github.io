@@ -996,7 +996,7 @@
     var el = $('#subbar'); if (!el) return;
     var s = S.me && S.me.role === 'TEACHER' ? S.sub : null, w = s && s.trial ? 'Percubaan' : 'Langganan', t = '';
     if (s && s.status === 'ACTIVE' && s.daysLeft >= 0) t = w + ' anda tamat ' + (s.daysLeft === 0 ? 'hari ini' : s.daysLeft === 1 ? 'esok' : 'dalam ' + s.daysLeft + ' hari') + '.';
-    else if (s && s.status === 'EXPIRED') t = w + ' tamat. Anda masih boleh melihat ' + (s.trial ? 'data anda' : 'dan mencetak data anda') + '. Anda boleh memadam draf dan bahan ciptaan sendiri. Untuk memadam semua data, mohon pemadaman akaun melalui Hubungi kami.';
+    else if (s && s.status === 'EXPIRED') t = w + ' tamat. Anda masih boleh melihat ' + (s.trial ? 'data anda serta mencetak borang dan rekod anda' : 'dan mencetak data anda') + '. Anda boleh memadam draf dan bahan ciptaan sendiri. Untuk memadam semua data, mohon pemadaman akaun melalui Hubungi kami.';
     el.hidden = !t; if (el.dataset.t === t) return;
     el.dataset.t = t; el.innerHTML = t ? '<span>' + esc(t) + '</span><button class="linkbtn" type="button" id="subbar-go">Lihat pakej</button>' : '';
     if (t) $('#subbar-go').onclick = function () { go('pakej'); };
@@ -2462,7 +2462,7 @@
   function setWidths(root) { $all('[data-w]', root).forEach(function (el) { el.style.width = Math.max(0, Math.min(100, Number(el.dataset.w))) + '%'; }); }
   function bindGo(root) { $all('[data-go]', root).forEach(function (b) { b.onclick = function () { go(b.dataset.go); }; }); }
   // 10.12: percubaan (termasuk selepas tamat) — butang cetak/PDF bank dan rancangan dipaparkan tetapi dikunci. Sekatan sebenar di pelayan (trialPrintLocked_).
-  function cobaan() { return !!(S.me && S.me.role === 'TEACHER' && S.sub && S.sub.trial); }
+  function cobaan() { return !!(S.me && S.me.role === 'TEACHER' && S.sub && S.sub.lockPrint); }
   function kl(t) { return cobaan() ? t + ' (dikunci)' : t; }
   /** Kunci butang yang ada pada skrin; benar jika dikunci (pemanggil tidak memasang pengendali cetak atau pramuat). */
   function kunciCetak(ids) {
