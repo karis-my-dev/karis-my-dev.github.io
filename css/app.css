@@ -282,6 +282,9 @@ td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 @media (prefers-reduced-motion: reduce) { #sync::before { animation: none; } }
 .sk-note { margin: 8px 0 0; }
 .modal-bg { position: fixed; inset: 0; background: rgba(23,20,43,.45); z-index: 70; display: grid; place-items: center; padding: 16px; }
+.modal-x { float: right; position: sticky; top: 0; z-index: 1; width: 44px; height: 44px; margin: -8px -8px 0 8px; border: 0; border-radius: 50%; background: #fff; color: var(--slate); font-size: 1.6rem; line-height: 1; cursor: pointer; }
+.reg-harga { margin: 0 0 12px; }
+.trial-lock .ic { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; color: inherit; }
 .modal { background: #fff; border-radius: 20px; box-shadow: var(--shadow); width: 100%; max-width: 560px; max-height: 90vh; overflow: auto; padding: 22px; }
 .modal.wide { max-width: 860px; }
 .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
